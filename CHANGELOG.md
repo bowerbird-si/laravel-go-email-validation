@@ -6,6 +6,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+Requires `go.laravel.com` v0.3.0 for the `laravelemail` adapter (Go 1.27 or newer). The root `emailvalidation` package has no Laravel framework dependency.
+
 ### Added
 
-- The package scaffold.
+- Framework-free `emailvalidation` package porting `egulias/email-validator` 4.0.5: bounded RFC 5321/5322/6531 email and RFC 5322 Message-ID parsers, all 20 typed warnings, typed failure reasons, immutable validation results, and composable strategies (`RFCValidation`, `NoRFCWarningsValidation`, `MessageIDValidation`, `DNSCheckValidation`, `SpoofCheckValidation`, `MultipleValidationWithAnd`, `FilterValidation`, and `FilterUnicodeValidation`).
+- Exact-host DNS validation behind a `DNSResolver` interface with IDNA 2008 + bidi normalization, RFC 7505 Null MX enforcement, strict MX/A/AAAA response checks, reserved-domain blocking, per-lookup timeouts, bounded opt-in parent-domain fallback, and fake-resolver test support.
+- Unicode 16.0.0 spoof and confusable detection (UTS #39 Rev 30 scripts, script extensions, confusables, default-ignorable filtering, invisible-character checks, full case folding, and LTR bidi skeleton comparison) plus IDNA Punycode label decoding.
+- `laravelemail` adapter package for Laravel for Go v0.3.0 with `Rule()` supporting `rfc`, `strict`, `dns`, `spoof`, `filter`, and `filter_unicode` modes, fail-closed blank/NUL/CR/LF and 254-byte prechecks, immutable builder options, and optional `Config` / `Package` registration.
+- Full conformance verification against all 245 PHP 8.5 fixtures synced from `bowerbird-si/laravel-rust-email-validation@5236a6badf87` (`full` parity: 23 covered, 3 diverged, 0 planned), threat model (`design/threat-model.md`), five Go native fuzz targets with 81 committed seed files, and user documentation in `docs/`.
