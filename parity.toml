@@ -5,37 +5,299 @@ schema = 1
 [upstream]
 package = "egulias/email-validator"
 version = "4.0.5"
-commit = "9bef884e12278a7b89b64adbfb9379c021d3c102"     # the full commit SHA of that release
+commit = "9bef884e12278a7b89b64adbfb9379c021d3c102"
 license = "MIT"
 url = "https://github.com/egulias/EmailValidator"
 
-[environment]
-# The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
-
-[environment.packages]
-"egulias/email-validator" = "4.0.5"
-
-[regenerate]
-setup = "install-php-extensions @composer >/dev/null"
-command = "conformance/generate.sh"
-outputs = ["conformance/fixtures"]
-
 [fixtures]
-count = 0
-source = "self"
+# The fixtures come from their owner, the Rust port of egulias/email-validator.
+# `scripts/kit parity sync` copies them into `path`; ability ids are shared.
+count = 245
+source = "github.com/bowerbird-si/laravel-rust-email-validation@5236a6badf87bd3972eef1bcef41baa56f141010:conformance"
+path = "testdata/conformance"
 
 [parity]
 level = "partial"
 verified = 2026-12-15
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# Validator facade and parsers
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of egulias/email-validator"
+id = "validator.is_valid"
+upstream = "EmailValidator::isValid($email, $emailValidation)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "emailvalidation_test.go::TestConcurrentValidator",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-simple",
+]
+
+[[ability]]
+id = "validator.warnings"
+upstream = "EmailValidator::hasWarnings() / getWarnings()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "emailvalidation_test.go::TestResultAndMultipleValidation",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-single-label-tld-warning",
+]
+
+[[ability]]
+id = "validator.error"
+upstream = "EmailValidator::getError() (InvalidEmail::reason(), code(), description())"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "emailvalidation_test.go::TestResultAndMultipleValidation",
+  "testdata/conformance/fixtures/rfc.json#rfc-invalid-empty",
+]
+
+[[ability]]
+id = "parser.email_parts"
+upstream = "EmailParser::parse(), getLocalPart(), getDomainPart()"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "emailvalidation_test.go::TestParsedParts",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-quoted-at",
+]
+
+[[ability]]
+id = "parser.message_id_parts"
+upstream = "MessageIDParser::parse(), getLeftPart(), getRightPart()"
+status = "covered"
+core = false
+tests = [
+  "conformance_core_test.go::TestCoreConformanceMessageID",
+  "testdata/conformance/fixtures/message_id.json#msgid-valid-simple",
+]
+
+# ---------------------------------------------------------------------------
+# RFC validation and strict no-warnings validation
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "validation.rfc.valid_addresses"
+upstream = "RFCValidation valid dot-atom, quoted, commented, FWS, UTF-8, and literal addresses"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "upstream_test.go::TestUpstreamLocalValidEmails",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-utf8-cyrillic",
+]
+
+[[ability]]
+id = "validation.rfc.local_part_errors"
+upstream = "RFCValidation local-part syntax, quoting, comment, escaping, and FWS errors"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "upstream_test.go::TestUpstreamLocalInvalidEmailsWithErrors",
+  "testdata/conformance/fixtures/rfc.json#rfc-invalid-quote-unescaped-lf",
+]
+
+[[ability]]
+id = "validation.rfc.domain_part_errors"
+upstream = "RFCValidation domain-part syntax, hyphen, label length (ASCII and IDN), and domain length errors"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "upstream_test.go::TestUpstreamDomainInvalidEmailsWithErrors",
+  "testdata/conformance/fixtures/rfc.json#rfc-invalid-idn-label-too-long",
+]
+
+[[ability]]
+id = "validation.rfc.domain_literal"
+upstream = "RFCValidation IPv4/IPv6/generic domain literal errors and warnings"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "upstream_test.go::TestUpstreamDomainValidEmailsWithWarnings",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-ipv6-literal-compressed",
+]
+
+[[ability]]
+id = "validation.rfc.warnings"
+upstream = "RFCValidation warnings (LocalTooLong, EmailTooLong, TLD, Comment, DeprecatedComment, CFWSNearAt, CFWSWithFWS, QuotedString, QuotedPart)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceRFC",
+  "upstream_test.go::TestUpstreamLocalValidEmailsWithWarnings",
+  "testdata/conformance/fixtures/rfc.json#rfc-valid-comment-local-end",
+]
+
+[[ability]]
+id = "validation.no_rfc_warnings"
+upstream = "NoRFCWarningsValidation rejecting any RFC warning with RFCWarnings (997)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceStrict",
+  "testdata/conformance/fixtures/strict.json#strict-reject-ipv4-literal",
+]
+
+# ---------------------------------------------------------------------------
+# Message-ID validation
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "validation.message_id"
+upstream = "MessageIDValidation (RFC 5322 msg-id left/right rules and CommentsInIDRight)"
+status = "covered"
+core = false
+tests = [
+  "conformance_core_test.go::TestCoreConformanceMessageID",
+  "upstream_test.go::TestUpstreamValidMessageIDs",
+  "testdata/conformance/fixtures/message_id.json#msgid-valid-simple",
+]
+
+# ---------------------------------------------------------------------------
+# Spoof check validation (UTS #39)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "validation.spoof_check"
+upstream = "SpoofCheckValidation (Unicode mixed-script / homograph check returning SpoofEmail)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceSpoof",
+  "spoof_test.go::TestSpoofScripts",
+  "spoof_test.go::TestSkeleton",
+  "spoof_test.go::TestSpoofOptions",
+  "testdata/conformance/fixtures/spoof.json#spoof-valid-ascii",
+]
+
+# ---------------------------------------------------------------------------
+# DNS check validation
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "validation.dns.mx_and_fallback"
+upstream = "DNSCheckValidation MX, A, and AAAA lookup, IDN punycode conversion, and parent-domain walk"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceDNS",
+  "dns_test.go::TestDNSRecords",
+  "dns_test.go::TestDNSParentWalkAndCap",
+  "testdata/conformance/fixtures/dns.json#dns-valid-mx",
+]
+
+[[ability]]
+id = "validation.dns.null_mx"
+upstream = "DNSCheckValidation RFC 7505 Null MX rejection (DomainAcceptsNoMail and NoDNSMXRecord)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceDNS",
+  "dns_test.go::TestDNSRecords",
+  "testdata/conformance/fixtures/dns.json#dns-invalid-null-mx-dot",
+]
+
+[[ability]]
+id = "validation.dns.no_records_and_errors"
+upstream = "DNSCheckValidation NoDNSRecord and UnableToGetDNSRecord handling"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceDNS",
+  "dns_test.go::TestDNSRecords",
+  "testdata/conformance/fixtures/dns.json#dns-invalid-lookup-error",
+]
+
+[[ability]]
+id = "validation.dns.reserved_and_local"
+upstream = "DNSCheckValidation local single-label and RFC 2606 / RFC 6762 reserved TLD blocking (LocalOrReservedDomain)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceDNS",
+  "dns_test.go::TestDNSRejectsHostsBeforeResolving",
+  "testdata/conformance/fixtures/dns.json#dns-invalid-local-single-label",
+]
+
+# ---------------------------------------------------------------------------
+# Composite validation
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "validation.multiple.allow_all_errors"
+upstream = "MultipleValidationWithAnd (ALLOW_ALL_ERRORS aggregating MultipleErrors and warnings)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceMultiple",
+  "testdata/conformance/fixtures/multiple.json#multi-allow-all-collects-multiple-errors",
+]
+
+[[ability]]
+id = "validation.multiple.stop_on_error"
+upstream = "MultipleValidationWithAnd (STOP_ON_ERROR short-circuiting on first failure)"
+status = "covered"
+core = true
+tests = [
+  "conformance_core_test.go::TestCoreConformanceMultiple",
+  "testdata/conformance/fixtures/multiple.json#multi-stop-on-error-short-circuits",
+]
+
+[[ability]]
+id = "validation.multiple.empty_list"
+upstream = "MultipleValidationWithAnd rejecting an empty validation list (EmptyValidationList)"
+status = "covered"
+core = false
+tests = [
+  "conformance_core_test.go::TestCoreConformanceMultiple",
+  "testdata/conformance/fixtures/multiple.json#multi-empty-list-error",
+]
+
+# ---------------------------------------------------------------------------
+# Laravel email validation rule mapping (implemented in adapter PR)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "laravel.rule.rfc_and_strict"
+upstream = "Laravel email, email:rfc, and email:strict rule (including 254-byte and CR/LF pre-checks)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "laravel.rule.dns"
+upstream = "Laravel email:dns rule with pluggable/fake DNS resolver"
+status = "planned"
+core = true
+
+[[ability]]
+id = "laravel.rule.spoof"
+upstream = "Laravel email:spoof rule"
+status = "planned"
+core = true
+
+[[ability]]
+id = "laravel.rule.filter"
+upstream = "Laravel email:filter rule (FilterEmailValidation / FILTER_VALIDATE_EMAIL)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "laravel.rule.filter_unicode"
+upstream = "Laravel email:filter_unicode rule (FilterEmailValidation::unicode / FILTER_FLAG_EMAIL_UNICODE)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "laravel.rule.combined"
+upstream = "Laravel email:rfc,strict,dns,spoof,filter,filter_unicode combined modes and Rule::email() builder"
 status = "planned"
 core = true

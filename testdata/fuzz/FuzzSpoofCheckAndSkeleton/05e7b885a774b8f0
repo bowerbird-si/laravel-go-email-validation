@@ -1,0 +1,2 @@
+go test fuzz v1
+string("ひらがな조100말0101100101")

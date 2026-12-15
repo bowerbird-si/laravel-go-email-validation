@@ -1,0 +1,2 @@
+go test fuzz v1
+string("嬗\xe8\xe80")
