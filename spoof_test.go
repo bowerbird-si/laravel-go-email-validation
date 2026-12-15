@@ -147,3 +147,16 @@ func TestSpoofPunycodeAndFullCaseFold(t *testing.T) {
 		t.Errorf("empty target affected an ordinary address: %v", result.Error())
 	}
 }
+
+func TestSpoofRejectsMalformedPunycodeALabel(t *testing.T) {
+	strategy := NewSpoofCheckValidation()
+	for _, addr := range []string{
+		"alice@xn--a.example.com",
+		"alice@xn--invalid---.example.com",
+	} {
+		res := strategy.Validate(t.Context(), addr)
+		if res.IsValid() || res.Error().Reason.Kind != ReasonKindSpoofEmail {
+			t.Errorf("SpoofCheckValidation(%q) = valid:%v err:%v, want ReasonKindSpoofEmail", addr, res.IsValid(), res.Error())
+		}
+	}
+}

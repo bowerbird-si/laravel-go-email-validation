@@ -267,3 +267,50 @@ func (r *recordingResolver) LookupMX(ctx context.Context, host string) ([]MXReco
 	}
 	return r.FakeDNSResolver.LookupMX(ctx, host)
 }
+
+func TestDNSRejectsDoubleTrailingDotAndUnusableMXRRset(t *testing.T) {
+	v := New()
+
+	// Multiple trailing dots on an MX target must not be accepted as a valid hostname.
+	doubleDot := FakeDNSResolver{
+		MX: map[string][]MXRecord{
+			"example.com": {{Host: "mail.example.com..", Pref: 10}},
+		},
+	}
+	if res := v.Validate("alice@example.com", NewDNSCheckValidation(doubleDot)); res.IsValid() || !res.HasWarning(WarningNoDNSMXRecord) {
+		t.Fatalf("double-dot MX target: valid=%v err=%v warnings=%v", res.IsValid(), res.Error(), res.Warnings())
+	}
+
+	// Single trailing DNS root dot remains valid.
+	singleDot := FakeDNSResolver{
+		MX: map[string][]MXRecord{
+			"example.com": {{Host: "mail.example.com.", Pref: 10}},
+		},
+	}
+	if res := v.Validate("alice@example.com", NewDNSCheckValidation(singleDot)); res.IsInvalid() {
+		t.Fatalf("single-dot MX target failed: %v", res.Error())
+	}
+
+	// RFC 5321 §5.1: an MX RRset with only malformed exchangers must fail terminally,
+	// without falling back to A/AAAA on the same host or MX on a parent domain.
+	unusableMX := FakeDNSResolver{
+		MX: map[string][]MXRecord{
+			"child.example.com": {{Host: "bad host", Pref: 10}},
+			"example.com":       {{Host: "mail.example.com", Pref: 10}},
+		},
+		A: map[string][]string{
+			"child.example.com": {"192.0.2.1"},
+		},
+		AAAA: map[string][]string{
+			"child.example.com": {"2001:db8::1"},
+		},
+	}
+	for _, fallback := range []bool{false, true} {
+		strategy := NewDNSCheckValidation(unusableMX, WithParentDomainFallback(fallback))
+		res := v.Validate("alice@child.example.com", strategy)
+		if res.IsValid() || res.Error().Reason.Kind != ReasonKindNoDNSRecord || !res.HasWarning(WarningNoDNSMXRecord) {
+			t.Fatalf("unusable MX RRset (fallback=%t): valid=%v err=%v warnings=%v",
+				fallback, res.IsValid(), res.Error(), res.Warnings())
+		}
+	}
+}

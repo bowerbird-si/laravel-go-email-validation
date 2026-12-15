@@ -54,7 +54,7 @@ Standalone helpers expose the underlying Unicode checks.
 
 ## PHP filter strategies (`FilterValidation`, `FilterUnicodeValidation`)
 
-Both filters cap the total address at 254 bytes, as in PHP 8.5. The local part is a dot-separated sequence of atoms or quoted words. An empty quoted word is allowed. Quoted ASCII content permits visible characters and escapes for printable ASCII, including space.
+Both filters cap the total address at 254 bytes and reject ASCII control characters inside quoted local parts (aligning with Laravel's 254-byte and line-break guards; note that standalone PHP 8.5 `FILTER_FLAG_EMAIL_UNICODE` permits up to 254 code points and quoted ASCII controls). The local part is a dot-separated sequence of atoms or quoted words. An empty quoted word is allowed. Quoted ASCII content permits visible characters and escapes for printable ASCII, including space.
 
 - `NewFilterValidation()` limits the ASCII local part to 64 bytes.
 - `NewFilterUnicodeValidation()` limits the local part to 64 code points and permits Unicode letters and numbers in atoms and quoted words.

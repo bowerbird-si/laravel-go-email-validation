@@ -199,10 +199,14 @@ func (c *countingFakeResolver) LookupMX(ctx context.Context, host string) ([]ema
 }
 
 func (c *countingFakeResolver) LookupA(ctx context.Context, host string) ([]string, error) {
+	c.calls++
+	c.hosts[host] = struct{}{}
 	return c.inner.LookupA(ctx, host)
 }
 
 func (c *countingFakeResolver) LookupAAAA(ctx context.Context, host string) ([]string, error) {
+	c.calls++
+	c.hosts[host] = struct{}{}
 	return c.inner.LookupAAAA(ctx, host)
 }
 

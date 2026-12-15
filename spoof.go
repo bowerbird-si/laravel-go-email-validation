@@ -394,7 +394,10 @@ func hasMixedIDNAScripts(email string) bool {
 		return false
 	}
 	decoded, err := idna.Lookup.ToUnicode(domain)
-	return err == nil && (HasMixedScripts(decoded) || HasMixedScripts(email[:at+1]+decoded))
+	if err != nil {
+		return true
+	}
+	return HasMixedScripts(decoded) || HasMixedScripts(email[:at+1]+decoded)
 }
 
 func invisible(char rune) bool {

@@ -114,8 +114,9 @@ func (v *DNSCheckValidation) Validate(ctx context.Context, email string) Result 
 	}
 	var result Result
 	for range candidates {
-		result = v.checkHost(ctx, host)
-		if result.IsValid() || result.err.Reason.Kind != ReasonKindNoDNSRecord {
+		var terminal bool
+		result, terminal = v.checkHost(ctx, host)
+		if result.IsValid() || terminal || result.err.Reason.Kind != ReasonKindNoDNSRecord {
 			return result
 		}
 		_, host, _ = strings.Cut(host, ".")
@@ -185,19 +186,19 @@ func validDNSLabels(host string) bool {
 	return true
 }
 
-func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) Result {
+func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) (Result, bool) {
 	if err := ctx.Err(); err != nil {
-		return dnsFailure(err)
+		return dnsFailure(err), true
 	}
 	mx, err := v.resolver.LookupMX(ctx, host)
 	if err != nil || ctx.Err() != nil {
-		return dnsFailure(contextError(ctx, err))
+		return dnsFailure(contextError(ctx, err)), true
 	}
 	hasNull, hasMX := false, false
 	for _, record := range mx {
 		if record.Host == "" || record.Host == "." {
 			hasNull = true
-		} else if target := strings.TrimRight(record.Host, "."); len(target) <= maxDomainBytes && validDNSLabels(target) {
+		} else if target := strings.TrimSuffix(record.Host, "."); len(target) > 0 && len(target) <= maxDomainBytes && validDNSLabels(target) {
 			hasMX = true
 		}
 	}
@@ -206,25 +207,32 @@ func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) Result 
 		if !hasMX {
 			result.addWarning(warningDefinitions[WarningNoDNSMXRecord])
 		}
-		return result
+		return result, true
+	}
+	if len(mx) > 0 && !hasMX {
+		// RFC 5321 §5.1: an authoritative MX RRset containing only unusable
+		// exchangers must not fall back to A/AAAA or parent domains.
+		result := Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
+		result.addWarning(warningDefinitions[WarningNoDNSMXRecord])
+		return result, true
 	}
 
 	addresses, err := v.resolver.LookupA(ctx, host)
 	if err != nil || ctx.Err() != nil {
-		return dnsFailure(contextError(ctx, err))
+		return dnsFailure(contextError(ctx, err)), true
 	}
 	if hasMX || hasDNSAddress(addresses, netip.Addr.Is4) {
-		return Result{}
+		return Result{}, true
 	}
 
 	ipv6, err := v.resolver.LookupAAAA(ctx, host)
 	if err != nil || ctx.Err() != nil {
-		return dnsFailure(contextError(ctx, err))
+		return dnsFailure(contextError(ctx, err)), true
 	}
 	if hasDNSAddress(ipv6, netip.Addr.Is6) {
-		return Result{}
+		return Result{}, true
 	}
-	return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
+	return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}, false
 }
 
 func hasDNSAddress(records []string, matchesFamily func(netip.Addr) bool) bool {

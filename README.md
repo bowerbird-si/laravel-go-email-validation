@@ -66,12 +66,13 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 
 ## Differences from PHP
 
-- RFC parsing rejects NUL throughout, validates folds before escape handling, and rejects malformed comments immediately. An escaped backslash followed by a closing quote is valid under RFC 5322. Strict and Message-ID validation reject CR, LF, and NUL.
+- RFC parsing rejects NUL throughout, validates folds before escape handling, and rejects control characters, unfolded CRLF, negative nesting depth, and comment depth above `MaxCommentDepth` inside comments. An escaped backslash followed by a closing quote is valid under RFC 5322. Strict and Message-ID validation reject all CR, LF, and NUL characters.
 - The RFC parser accepts 63-byte labels at every position under RFC 1035, validates each IDNA label, and bounds raw labels before Punycode encoding.
-- DNS checks the exact normalized host by default under RFC 5321 and RFC 7505. `WithParentDomainFallback(true)` enables a bounded walk from that host toward its two-label suffix. Null MX and lookup failures end the walk. Usable DNS records must pass hostname or IP address validation.
+- Both standalone filter strategies enforce a 254-byte maximum and reject ASCII control characters inside quoted local parts (standalone PHP 8.5 `FILTER_FLAG_EMAIL_UNICODE` permits up to 254 code points and quoted ASCII controls).
+- DNS checks the exact normalized host by default under RFC 5321 and RFC 7505. `WithParentDomainFallback(true)` enables a bounded walk from that host toward its two-label suffix. Null MX, unusable MX RRsets, and lookup failures end the walk. Usable DNS records must pass hostname (at most one trailing root dot) or IP address validation.
 - The framework-free `emailvalidation` package returns immutable results. Use `Reason.Kind` for public responses and logs. `InvalidEmail.Error()` is a private diagnostic and may include raw input tokens.
-- Spoof checks apply mixed-script checks to decoded Punycode domains. `Skeleton` follows UTS #39 Revision 30's LTR skeleton algorithm with embedded Unicode 16.0.0 security data. Optional checks reject default-ignorable characters and protect target addresses using full Unicode case folding.
-- The adapter uses `laravelemail.Rule(...)` or `laravelemail.FromSpec(...)` with typed form fields. Custom strategies implement `emailvalidation.Validation`.
+- Spoof checks decode Punycode domains before checking mixed scripts (failing closed on malformed A-labels). `Skeleton` follows UTS #39 Revision 30's LTR skeleton algorithm with embedded Unicode 16.0.0 security data. Optional checks reject default-ignorable characters and protect target addresses using full Unicode case folding.
+- The adapter uses `laravelemail.Rule(...)` or `laravelemail.FromSpec(...)` with typed string form fields (`EmailLexer` is internal, and PHP `Stringable` objects and class-name custom rule parameters are omitted in favor of `emailvalidation.Validation`).
 
 ## Installation and configuration
 
@@ -86,7 +87,7 @@ See the [guide](docs/index.md).
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-61 tests · 245 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+63 tests · 245 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
