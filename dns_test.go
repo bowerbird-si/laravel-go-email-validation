@@ -277,8 +277,8 @@ func TestDNSRejectsDoubleTrailingDotAndUnusableMXRRset(t *testing.T) {
 			"example.com": {{Host: "mail.example.com..", Pref: 10}},
 		},
 	}
-	if res := v.Validate("alice@example.com", NewDNSCheckValidation(doubleDot)); res.IsValid() || !res.HasWarning(WarningNoDNSMXRecord) {
-		t.Fatalf("double-dot MX target: valid=%v err=%v warnings=%v", res.IsValid(), res.Error(), res.Warnings())
+	if res := v.Validate("alice@example.com", NewDNSCheckValidation(doubleDot)); res.IsValid() || res.Error().Reason.Kind != ReasonKindNoDNSRecord {
+		t.Fatalf("double-dot MX target: valid=%v err=%v", res.IsValid(), res.Error())
 	}
 
 	// Single trailing DNS root dot remains valid.
@@ -308,9 +308,9 @@ func TestDNSRejectsDoubleTrailingDotAndUnusableMXRRset(t *testing.T) {
 	for _, fallback := range []bool{false, true} {
 		strategy := NewDNSCheckValidation(unusableMX, WithParentDomainFallback(fallback))
 		res := v.Validate("alice@child.example.com", strategy)
-		if res.IsValid() || res.Error().Reason.Kind != ReasonKindNoDNSRecord || !res.HasWarning(WarningNoDNSMXRecord) {
-			t.Fatalf("unusable MX RRset (fallback=%t): valid=%v err=%v warnings=%v",
-				fallback, res.IsValid(), res.Error(), res.Warnings())
+		if res.IsValid() || res.Error().Reason.Kind != ReasonKindNoDNSRecord {
+			t.Fatalf("unusable MX RRset (fallback=%t): valid=%v err=%v",
+				fallback, res.IsValid(), res.Error())
 		}
 	}
 }

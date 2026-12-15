@@ -212,9 +212,7 @@ func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) (Result
 	if len(mx) > 0 && !hasMX {
 		// RFC 5321 §5.1: an authoritative MX RRset containing only unusable
 		// exchangers must not fall back to A/AAAA or parent domains.
-		result := Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
-		result.addWarning(warningDefinitions[WarningNoDNSMXRecord])
-		return result, true
+		return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}, true
 	}
 
 	addresses, err := v.resolver.LookupA(ctx, host)
