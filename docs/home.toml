@@ -1,0 +1,68 @@
+tagline = "Go port of egulias/email-validator: RFC email, DNS, and Unicode spoof validation for Laravel for Go."
+lead = "Validates email addresses and message IDs against RFC 5321/5322/6531 with bounded parsers, pluggable DNS mail-acceptability lookups, embedded Unicode 16.0.0 UTS #39 mixed-script and confusable checks, and a Laravel for Go validation rule adapter. Verified against 245 PHP-generated fixtures."
+install = "go get github.com/bowerbird-si/laravel-go-email-validation"
+
+[[feature]]
+title = "All egulias strategies and diagnostics"
+text = "Ports RFCValidation, NoRFCWarningsValidation, MessageIDValidation, DNSCheckValidation, SpoofCheckValidation, and MultipleValidationWithAnd with all 20 warnings and typed reasons."
+
+[[feature]]
+title = "Laravel email rule mapping"
+text = "laravelemail.Rule() and laravelemail.FromSpec() map email:rfc,strict,dns,spoof,filter,filter_unicode with Laravel's 254-byte and CR/LF pre-checks."
+
+[[feature]]
+title = "Framework-free core module"
+text = "Import github.com/bowerbird-si/laravel-go-email-validation in any Go service, worker, or CLI without pulling in go.laravel.com."
+
+[[feature]]
+title = "Pluggable DNS with fake resolver"
+text = "DNSCheckValidation runs behind a DNSResolver interface with RFC 7505 Null MX rejection, IDNA UTS #46 conversion, bounded walks, and FakeDNSResolver for offline tests."
+
+[[feature]]
+title = "Embedded Unicode 16.0.0 UTS #39 spoof checks"
+text = "Detects mixed-script spoofs, computes UTS #39 confusable skeletons with AreConfusable, and checks optional invisible and bidi-control characters without ICU or cgo."
+
+[[feature]]
+title = "Verified against 245 PHP fixtures"
+text = "Covers all 26 abilities against normative PHP 8.5 fixtures, backed by 5 Go native fuzz targets with committed seed corpora."
+
+[[example]]
+title = "Validate a Laravel for Go form field"
+text = "Attach laravelemail.Rule() with fluent modes to a struct field inside validation.For."
+lang = "go"
+code = '''
+type signupForm struct {
+	Email string `json:"email"`
+}
+
+func (f *signupForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.Email, rule.Required, laravelemail.Rule().RFC().Spoof()),
+	)
+}
+'''
+
+[[example]]
+title = "Use the core validator directly"
+text = "Parse an address and inspect warnings, local part, and domain part without Laravel."
+lang = "go"
+code = '''
+result := emailvalidation.ParseEmail(address)
+fmt.Println(result.LocalPart(), result.DomainPart())
+fmt.Println(result.HasWarning(emailvalidation.WarningQuotedString))
+'''
+
+[[example]]
+title = "Check DNS and confusables in tests"
+text = "Inject FakeDNSResolver for deterministic DNS tests and compare UTS #39 confusable skeletons."
+lang = "go"
+code = '''
+resolver := emailvalidation.FakeDNSResolver{
+	MX: map[string][]emailvalidation.MXRecord{
+		"example.com": {{Host: "mx.example.com", Pref: 10}},
+	},
+}
+strategy := emailvalidation.NewDNSCheckValidation(resolver)
+fmt.Println(emailvalidation.New().IsValid(address, strategy))
+fmt.Println(emailvalidation.AreConfusable(candidate, protected))
+'''
