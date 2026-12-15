@@ -29,7 +29,8 @@ func (r Result) IsValid() bool { return r.err == nil }
 // PHP equivalent: Egulias\EmailValidator\Result\Result::isInvalid.
 func (r Result) IsInvalid() bool { return r.err != nil }
 
-// Error returns a copy of the validation error, or nil on success.
+// Error returns a copy of the validation error, or nil on success. Use the
+// error's Reason.Kind or Reasons' Kind values for public responses and logs.
 // PHP equivalent: Egulias\EmailValidator\Validation\EmailValidation::getError.
 func (r Result) Error() *InvalidEmail { return cloneInvalidEmail(r.err) }
 

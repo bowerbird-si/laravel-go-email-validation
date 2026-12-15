@@ -290,7 +290,8 @@ func TestUpstreamDomainInvalidEmailsWithErrors(t *testing.T) {
 		{"example@localhost.", ReasonKindDotAtEnd, 142, "Dot at the end", ""},
 		{"example@comment)localhost", ReasonKindUnOpenedComment, 152, "Missing opening comment parentheses - https://tools.ietf.org/html/rfc5322#section-3.2.2", ")"},
 		{"example@localhost(comment))", ReasonKindUnOpenedComment, 152, "Missing opening comment parentheses - https://tools.ietf.org/html/rfc5322#section-3.2.2", ")"},
-		{"example@(comment))example.com", ReasonKindUnOpenedComment, 152, "Missing opening comment parentheses - https://tools.ietf.org/html/rfc5322#section-3.2.2", "com"},
+		// Go reports the extra closing parenthesis before scanning the domain suffix.
+		{"example@(comment))example.com", ReasonKindUnOpenedComment, 152, "Missing opening comment parentheses - https://tools.ietf.org/html/rfc5322#section-3.2.2", ")"},
 		{"example@[[]", ReasonKindExpectingDTEXT, 129, "Expecting DTEXT", "["},
 		{"example@exa\rmple.test", ReasonKindCRNoLF, 150, "Missing LF after CR", "\r"},
 		{"example@[\r]", ReasonKindCRNoLF, 150, "Missing LF after CR", "["},

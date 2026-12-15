@@ -17,8 +17,16 @@ func (p *addressParser) parseComment(domain bool) *InvalidEmail {
 	p.warn(WarningComment)
 	depth := 1
 	for {
+		switch p.current().kind {
+		case TokenNUL, '\r', '\n':
+			return p.failure(ReasonKindExpectingCTEXT, "")
+		case TokenCRLF:
+			if _, err := p.checkFold(); err != nil {
+				return err
+			}
+		}
 		if domain {
-			if depth == 0 && p.next().kind == '.' {
+			if depth == 0 && p.domainKind(1) == '.' {
 				break
 			}
 		} else {
@@ -37,6 +45,10 @@ func (p *addressParser) parseComment(domain bool) *InvalidEmail {
 		}
 		if p.next().kind == ')' {
 			depth--
+			if depth < 0 {
+				p.position++
+				return p.failure(ReasonKindUnOpenedComment, "")
+			}
 		}
 		if p.next().kind == tokenEnd {
 			break
@@ -47,15 +59,12 @@ func (p *addressParser) parseComment(domain bool) *InvalidEmail {
 	if depth >= 1 {
 		return p.failure(ReasonKindUnclosedComment, "")
 	}
-	if depth < 0 {
-		return p.failure(ReasonKindUnOpenedComment, "")
-	}
 	return p.finishComment(domain)
 }
 
 func (p *addressParser) finishComment(domain bool) *InvalidEmail {
 	if domain {
-		if p.next().kind != '.' {
+		if p.domainKind(1) != '.' {
 			return p.failure(ReasonKindExpectingATEXT, "DOT not found near CLOSEPARENTHESIS")
 		}
 		return nil

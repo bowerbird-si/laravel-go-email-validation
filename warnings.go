@@ -72,8 +72,11 @@ const (
 // Warning describes a finding that does not make an address invalid under RFCValidation.
 // PHP equivalent: Egulias\EmailValidator\Warning\Warning.
 type Warning struct {
-	Code      WarningCode
-	Message   string
+	// Code identifies the warning.
+	Code WarningCode
+	// Message describes the warning and may include raw input tokens.
+	Message string
+	// RFCNumber identifies the relevant RFC when the warning specifies one.
 	RFCNumber int
 }
 

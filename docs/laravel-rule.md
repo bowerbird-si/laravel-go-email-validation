@@ -43,7 +43,7 @@ Matching Laravel's `ValidatesAttributes::validateEmail`, `ValidationRule.Validat
 
 1. **String-only input:** Non-string values (integers, booleans, slices, maps) fail validation. Named string types (`type Email string`) are accepted.
 2. **254-byte maximum:** Any address longer than 254 bytes fails validation.
-3. **No line breaks:** Any address containing `\r` or `\n` anywhere (including inside quoted local parts or domain literals) fails validation.
+3. **Control bytes:** Any address containing CR, LF, or NUL fails validation.
 
 `ValidationRule` is a non-implicit rule. Inside `validation.Validate` / `validation.Validator`, missing, `nil`, or blank fields are skipped unless `rule.Required` is also attached. Direct calls to `ValidationRule.Validate` fail closed on `nil`, non-string, or blank inputs.
 
@@ -63,7 +63,7 @@ Register `laravelemail.New(...)` in `laravel.Options.Packages` to configure defa
 | --- | --- | --- | --- |
 | `EMAIL_VALIDATION_MODES` | `DefaultModes` | `rfc` | Comma-separated default modes used by `laravelemail.Rule()` when no explicit modes are set |
 | `EMAIL_VALIDATION_DNS_TIMEOUT` | `DNSTimeout` | `5s` | Per-lookup timeout for the default `NetDNSResolver` (must be positive) |
-| `EMAIL_VALIDATION_MAX_DNS_LOOKUPS` | `MaxDNSLookups` | `10` | Maximum candidate domains checked in a DNS parent-domain walk (must be positive) |
+| `EMAIL_VALIDATION_MAX_DNS_LOOKUPS` | `MaxDNSLookups` | `10` | Positive DNS candidate limit. The adapter uses exact-host DNS checks, which use one candidate. |
 | `EMAIL_VALIDATION_INVISIBLE_CHECK` | `InvisibleCheck` | `false` | Enables invisible and bidi-control character rejection in `spoof` mode |
 | — | `Resolver` | `nil` (`NetDNSResolver`) | Custom `emailvalidation.DNSResolver` (inject `FakeDNSResolver` in tests) |
 | — | `Message` | `""` (framework default) | Default validation failure message template |

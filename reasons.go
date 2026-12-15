@@ -114,10 +114,14 @@ type ReasonCode int
 // Reason describes why a validation failed.
 // PHP equivalent: Egulias\EmailValidator\Result\Reason\Reason.
 type Reason struct {
-	Kind        ReasonKind
-	Code        ReasonCode
+	// Kind identifies the failure independently of its numeric code.
+	Kind ReasonKind
+	// Code is the PHP-compatible numeric reason code.
+	Code ReasonCode
+	// Description is the upstream diagnostic text and may include raw input.
 	Description string
-	Detail      string
+	// Detail is optional strategy-specific context for private diagnostics.
+	Detail string
 }
 
 var reasonDefinitions = map[ReasonKind]struct {

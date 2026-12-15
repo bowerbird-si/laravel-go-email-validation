@@ -135,6 +135,12 @@ func TestStandaloneFormAndMessages(t *testing.T) {
 	checkValue(t, app.Context(t.Context()), laravelemail.Rule(), form.Email, true)
 }
 
+func TestSpoofRuleRejectsBlankAndNUL(t *testing.T) {
+	for _, address := range []string{"", " \t", "al\x00ias@example.com"} {
+		checkValue(t, t.Context(), laravelemail.Rule().Spoof(), address, false)
+	}
+}
+
 func TestEach(t *testing.T) {
 	form := struct {
 		Emails []any `json:"emails"`
@@ -176,7 +182,7 @@ func TestPackage(t *testing.T) {
 	}
 
 	checkValue(t, ctx, laravelemail.Rule(), "alice@example.com", true)
-	checkValue(t, ctx, laravelemail.Rule(), "alice@mail.example.org", false) // MX exists at the second candidate.
+	checkValue(t, ctx, laravelemail.Rule(), "alice@mail.example.org", true) // The exact host has MX.
 	checkValue(t, ctx, laravelemail.Rule(), `"alice"@example.com`, false)
 	checkValue(t, ctx, laravelemail.Rule(laravelemail.ModeRFC), `"alice"@example.com`, true)
 	checkValue(t, ctx, laravelemail.Rule().DNS().Resolver(emailvalidation.FakeDNSResolver{}), "alice@example.com", false)

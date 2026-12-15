@@ -176,7 +176,7 @@ func (r ValidationRule) Validate(ctx context.Context, field validation.Field) er
 		return failure
 	}
 	address := value.String()
-	if len(address) > maxEmailBytes || strings.ContainsAny(address, "\r\n") {
+	if len(address) > maxEmailBytes || strings.ContainsAny(address, "\r\n\x00") || strings.TrimSpace(address) == "" {
 		return failure
 	}
 

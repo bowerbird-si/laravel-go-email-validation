@@ -14,8 +14,10 @@ const DefaultDNSTimeout = 5 * time.Second
 // NetDNSResolver uses Go's DNS resolver. The zero value uses net.DefaultResolver
 // with DefaultDNSTimeout. Applications can set their own resolver or timeout.
 type NetDNSResolver struct {
+	// Resolver performs DNS lookups. A nil Resolver uses net.DefaultResolver.
 	Resolver *net.Resolver
-	Timeout  time.Duration
+	// Timeout caps each lookup. A non-positive value uses DefaultDNSTimeout.
+	Timeout time.Duration
 }
 
 func (r NetDNSResolver) resolver() *net.Resolver {

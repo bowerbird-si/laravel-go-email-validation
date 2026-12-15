@@ -5,16 +5,36 @@ import (
 	"math/bits"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	bidilevels "github.com/go-typeset/bidi"
+	"golang.org/x/net/idna"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/bidi"
 	"golang.org/x/text/unicode/norm"
 )
 
-// Skeleton computes the UTS #39 confusable skeleton of a string.
+// Skeleton computes the LTR confusable skeleton described by UTS #39 Rev. 30.
 // For example, Skeleton("раураl") equals Skeleton("paypal").
 func Skeleton(s string) string {
+	for _, char := range s {
+		props, _ := bidi.LookupRune(char)
+		switch props.Class() {
+		case bidi.R, bidi.AL, bidi.AN, bidi.RLE, bidi.RLO, bidi.RLI, bidi.LRE,
+			bidi.LRO, bidi.LRI, bidi.FSI, bidi.PDF, bidi.PDI:
+			return internalSkeleton(bidiDisplayOrder(s))
+		}
+	}
+	return internalSkeleton(s)
+}
+
+func internalSkeleton(s string) string {
 	var mapped strings.Builder
 	for _, char := range canonicalDecomposition(s) {
+		if defaultIgnorable(char) {
+			continue
+		}
 		index := sort.Search(len(unicodeConfusables), func(i int) bool {
 			return unicodeConfusables[i].src >= char
 		})
@@ -25,6 +45,70 @@ func Skeleton(s string) string {
 		}
 	}
 	return canonicalDecomposition(mapped.String())
+}
+
+func bidiDisplayOrder(s string) string {
+	var visual strings.Builder
+	for _, paragraph := range bidilevels.Paragraphs([]rune(s)) {
+		// x/text's Paragraph.Order groups logical runs by parity. L2 needs
+		// the full levels to reorder digits, embeddings, and isolates.
+		levels := bidilevels.ResolveLevels(paragraph, bidilevels.LeftToRight)
+		paragraph, levels = removeBidiFormatting(paragraph, levels)
+		order := bidilevels.Reorder(paragraph, levels)
+		for start := 0; start < len(order); {
+			end := start
+			// L3: restore combining marks after their base when L2
+			// reversed the logical sequence.
+			for end+1 < len(order) && levels[order[end]]%2 == 1 &&
+				unicode.IsMark(paragraph[order[end]]) && order[end+1] == order[end]-1 &&
+				levels[order[end+1]] == levels[order[end]] {
+				end++
+			}
+			for i := end; i >= start; i-- {
+				index := order[i]
+				char := paragraph[index]
+				if levels[index]%2 == 1 {
+					char = bidiMirror(char)
+				}
+				visual.WriteRune(char)
+			}
+			start = end + 1
+		}
+	}
+	return visual.String()
+}
+
+// The level resolver retains X9 positions so callers can index the original
+// text. Remove the formatting characters before L2 and L3 so they cannot
+// separate a combining mark from its base in visual order.
+func removeBidiFormatting(text []rune, levels []bidilevels.Level) ([]rune, []bidilevels.Level) {
+	kept := 0
+	for i, char := range text {
+		switch bidilevels.ClassOf(char) {
+		case bidilevels.RLE, bidilevels.LRE, bidilevels.RLO, bidilevels.LRO, bidilevels.PDF, bidilevels.BN:
+			continue
+		}
+		text[kept], levels[kept] = char, levels[i]
+		kept++
+	}
+	return text[:kept], levels[:kept]
+}
+
+func bidiMirror(char rune) rune {
+	index := sort.Search(len(unicodeBidiMirroring), func(i int) bool {
+		return unicodeBidiMirroring[i].src >= char
+	})
+	if index < len(unicodeBidiMirroring) && unicodeBidiMirroring[index].src == char {
+		return unicodeBidiMirroring[index].dst
+	}
+	return char
+}
+
+func defaultIgnorable(char rune) bool {
+	index := sort.Search(len(unicodeDefaultIgnorables), func(i int) bool {
+		return unicodeDefaultIgnorables[i].hi >= char
+	})
+	return index < len(unicodeDefaultIgnorables) && unicodeDefaultIgnorables[index].lo <= char
 }
 
 // AreConfusable reports whether two strings have identical UTS #39 skeletons.
@@ -235,9 +319,13 @@ type confusableTarget struct {
 // that address. An exact match to a protected address is allowed.
 func WithConfusableTargets(targets ...string) SpoofOption {
 	protected := make([]confusableTarget, 0, len(targets))
+	fold := cases.Fold()
 	for _, address := range targets {
+		if address == "" {
+			continue
+		}
 		protected = append(protected, confusableTarget{
-			address: address, skeleton: Skeleton(address), folded: Skeleton(strings.ToLower(address)),
+			address: address, skeleton: Skeleton(address), folded: Skeleton(fold.String(address)),
 		})
 	}
 	return func(config *spoofConfig) { config.targets = append(config.targets, protected...) }
@@ -274,15 +362,15 @@ func (v *SpoofCheckValidation) Validate(_ context.Context, email string) Result 
 		return Result{err: invalidEmail(ReasonKindInputTooLong, "", "")}
 	case !utf8.ValidString(email):
 		return Result{err: invalidEmail(ReasonKindSpoofEmail, "", "Invalid UTF-8")}
-	case HasMixedScripts(email):
-		return Result{err: invalidEmail(ReasonKindSpoofEmail, "", "Mixed scripts")}
 	case v.config.checkInvisible && strings.ContainsFunc(email, invisible):
 		return Result{err: invalidEmail(ReasonKindSpoofEmail, "", "Invisible formatting character")}
+	case HasMixedScripts(email) || hasMixedIDNAScripts(email):
+		return Result{err: invalidEmail(ReasonKindSpoofEmail, "", "Mixed scripts")}
 	case len(v.config.targets) == 0:
 		return Result{}
 	}
 
-	skeleton, folded := Skeleton(email), Skeleton(strings.ToLower(email))
+	skeleton, folded := Skeleton(email), Skeleton(cases.Fold().String(email))
 	for _, target := range v.config.targets {
 		if email == target.address {
 			return Result{}
@@ -296,13 +384,20 @@ func (v *SpoofCheckValidation) Validate(_ context.Context, email string) Result 
 	return Result{}
 }
 
-func invisible(char rune) bool {
-	switch {
-	case char >= 0x200b && char <= 0x200f,
-		char >= 0x202a && char <= 0x202e,
-		char >= 0x2060 && char <= 0x2069:
-		return true
-	default:
-		return char == 0xfeff || char == 0x00ad || char == 0x034f || char == 0x061c
+func hasMixedIDNAScripts(email string) bool {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		return false
 	}
+	domain := email[at+1:]
+	if !strings.Contains(strings.ToLower(domain), "xn--") {
+		return false
+	}
+	decoded, err := idna.Lookup.ToUnicode(domain)
+	return err == nil && (HasMixedScripts(decoded) || HasMixedScripts(email[:at+1]+decoded))
+}
+
+func invisible(char rune) bool {
+	return defaultIgnorable(char) || char == 0x061c || char == 0x200e || char == 0x200f ||
+		char >= 0x202a && char <= 0x202e || char >= 0x2066 && char <= 0x2069
 }

@@ -23,7 +23,9 @@ func (p *addressParser) parseDomainLiteral() *InvalidEmail {
 	isIPv6 := false
 	for p.position++; p.current().kind != ']'; p.position++ {
 		switch p.current().kind {
-		case TokenNUL, '[':
+		case TokenNUL:
+			return p.failure(ReasonKindExpectingDTEXT, "")
+		case '[':
 			return invalidEmail(ReasonKindExpectingDTEXT, p.previous().value, "")
 		case '\r':
 			return invalidEmail(ReasonKindCRNoLF, p.previous().value, "")

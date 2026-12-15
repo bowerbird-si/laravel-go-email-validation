@@ -94,10 +94,11 @@ Or parse a comma-separated mode string directly with `laravelemail.FromSpec("rfc
 | `FilterEmailValidation` / `FilterEmailValidation::unicode()` | `emailvalidation.NewFilterValidation()` / `NewFilterUnicodeValidation()` |
 | Laravel `'email:rfc,strict,dns,spoof,filter,filter_unicode'` | `laravelemail.Rule(...)` / `laravelemail.FromSpec(...)` |
 
-## Migration traps
+## Behavior differences
 
-- **Do not branch on numeric code `137` alone:** Both `ExpectingATEXT` and `ExpectingDomainLiteralClose` have PHP code `137`. Check `result.Error().Reason.Kind` (`ReasonKindExpectingATEXT` vs `ReasonKindExpectingDomainLiteralClose`).
-- **DNS errors on valid subdomain walks:** In PHP `DNSCheckValidation`, an earlier `NoDNSRecord` error on a parent domain stays attached even when a subdomain succeeds. In Go, `Result.Error()` is always `nil` whenever `Result.IsValid()` is `true`.
-- **No `ext-intl` required:** `SpoofCheckValidation` embeds Unicode 16.0.0 UCD and UTS #39 tables directly and does not call ICU or cgo. Invalid UTF-8 bytes are rejected fail-closed with `ReasonKindSpoofEmail`.
-- **Explicit unknown-mode errors:** PHP's `validateEmail` silently treats unrecognized parameters as `RFCValidation`. `laravelemail.ParseModes` and `FromSpec` return `ErrUnknownMode` instead.
-- **Input and nesting caps:** Very large inputs (>4096 bytes) and deeply nested comments (>64 levels) fail closed with `ReasonKindInputTooLong` and `ReasonKindCommentDepthExceeded` by default.
+- RFC parsing rejects NUL throughout and reports malformed comment and quote sequences early. Escaped backslashes before a closing quote and 63-byte non-initial labels are valid. Strict and Message-ID validation reject CR, LF, and NUL before syntax parsing.
+- DNS checks the exact normalized host first. For parent fallback, pass `WithParentDomainFallback(true)` to the core DNS strategy. The fallback checks successive parents only when there are no usable records. Null MX and lookup errors stop the walk. Successful results carry a nil error.
+- The parser's lexer is internal. Use `ParseEmail` or `ParseMessageID` for parsed components and diagnostics. Laravel's PHP `Stringable` inputs and class-name custom rule parameters have no adapter equivalent. Pass a Go string value and implement `emailvalidation.Validation` for custom core strategies.
+- Use `Reason.Kind` to distinguish failures that share a numeric code. For example, `ExpectingATEXT` and `ExpectingDomainLiteralClose` both use code 137. Keep `InvalidEmail.Error()` private because its output may contain raw input.
+- The spoof strategy embeds Unicode 16.0.0 security data and uses Go libraries for normalization and bidi processing. It checks decoded A-label domains for mixed scripts and rejects malformed UTF-8.
+- `laravelemail.ParseModes` and `FromSpec` return `ErrUnknownMode` for an unrecognized parameter. The core parser also bounds input bytes and comment nesting using configurable limits.

@@ -22,9 +22,14 @@ var (
 // InvalidEmail is the structured error returned by a validation strategy.
 // PHP equivalents: Egulias\EmailValidator\Result\InvalidEmail and MultipleErrors.
 type InvalidEmail struct {
-	Reason     Reason
-	Token      string
-	Reasons    []Reason
+	// Reason is the validation failure for a single error.
+	Reason Reason
+	// Token is raw input for private diagnostics. Use Reason.Kind for public
+	// responses and logs.
+	Token string
+	// Reasons holds the individual failures when IsMultiple is true.
+	Reasons []Reason
+	// IsMultiple indicates that the error holds a list of failures.
 	IsMultiple bool
 	cause      error
 }
@@ -38,7 +43,7 @@ func (e *InvalidEmail) Code() ReasonCode {
 	return e.Reason.Code
 }
 
-// Description returns the upstream diagnostic format. It can contain input tokens.
+// Description returns the upstream format for private diagnostics. It can contain raw input tokens.
 // PHP equivalent: Egulias\EmailValidator\Result\InvalidEmail::description.
 func (e *InvalidEmail) Description() string {
 	if !e.IsMultiple {
@@ -52,7 +57,9 @@ func (e *InvalidEmail) Description() string {
 	return description.String()
 }
 
-// Error implements error by returning Description.
+// Error implements error by returning Description for private diagnostics.
+// The text may contain raw input tokens. Use Reason.Kind, or each entry's
+// Kind in Reasons, for public responses and logs.
 func (e *InvalidEmail) Error() string { return e.Description() }
 
 // Unwrap exposes a sentinel or joined causes for errors.Is.

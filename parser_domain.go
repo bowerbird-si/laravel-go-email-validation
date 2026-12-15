@@ -8,13 +8,28 @@ import (
 
 var lookupIDNA = idna.New(idna.MapForLookup(), idna.VerifyDNSLength(false))
 
+// Bound the raw label before IDNA can invoke the Punycode encoder.
+const maxRawIDNALabelBytes = 256
+
+var domainSeparators = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
+
+func (p *addressParser) domainKind(offset int) tokenKind {
+	token := p.at(offset)
+	switch token.value {
+	case "\u3002", "\uff0e", "\uff61":
+		return '.'
+	default:
+		return token.kind
+	}
+}
+
 func (p *addressParser) parseDomain() *InvalidEmail {
 	if p.current().kind == tokenEnd {
 		return p.failure(ReasonKindNoDomainPart, "")
 	}
 	p.position++
 	start := p.current().start
-	switch p.current().kind {
+	switch p.domainKind(0) {
 	case tokenEnd:
 		return p.failure(ReasonKindNoDomainPart, "")
 	case ' ':
@@ -32,16 +47,16 @@ func (p *addressParser) parseDomain() *InvalidEmail {
 	}
 
 	var label strings.Builder
+	asciiBytes := 0
 	hasTLD := false
 	for p.current().kind != tokenEnd {
 		var err *InvalidEmail
-		switch p.current().kind {
+		switch p.domainKind(0) {
 		case '(':
 			err = p.parseComment(true)
 			if err != nil {
 				return err
 			}
-			label.WriteString(p.current().value)
 		case ')':
 			return p.failure(ReasonKindUnOpenedComment, "")
 		case '[':
@@ -54,17 +69,22 @@ func (p *addressParser) parseDomain() *InvalidEmail {
 			}
 			return p.saveDomain(start)
 		case '.':
-			if p.next().kind == '.' {
+			if p.domainKind(1) == '.' {
 				return p.failure(ReasonKindConsecutiveDot, "")
 			}
-			if err := p.checkLabel(label.String()); err != nil {
+			length, err := p.checkLabel(label.String())
+			if err != nil {
 				return err
 			}
+			asciiBytes += length + 1
 			label.Reset()
-			label.WriteString(p.current().value)
+			if p.domainKind(1) == '-' {
+				p.position++
+				return p.failure(ReasonKindDomainHyphened, "After DOT")
+			}
 			hasTLD = hasTLD || p.next().kind == tokenGeneric
 		case '-':
-			if p.next().kind == '.' {
+			if p.domainKind(1) == '.' {
 				return p.failure(ReasonKindDomainHyphened, "Hypen found near DOT")
 			}
 			label.WriteString(p.current().value)
@@ -77,19 +97,26 @@ func (p *addressParser) parseDomain() *InvalidEmail {
 		p.position++
 	}
 
-	if err := p.checkLabel(label.String()); err != nil {
+	length, err := p.checkLabel(label.String())
+	if err != nil {
 		return err
 	}
 	if !hasTLD {
 		p.warn(WarningTLD)
 	}
-	switch p.previous().kind {
+	switch p.domainKind(-1) {
 	case '.':
 		return p.failure(ReasonKindDotAtEnd, "")
 	case '-':
 		return invalidEmail(ReasonKindDomainHyphened, "-", "Hypen found at the end of the domain")
 	}
-	return p.saveDomain(start)
+	if err := p.saveDomain(start); err != nil {
+		return err
+	}
+	if asciiBytes+length > maxDomainBytes {
+		return p.failure(ReasonKindDomainTooLong, "")
+	}
+	return nil
 }
 
 func (p *addressParser) checkDomainToken() *InvalidEmail {
@@ -117,38 +144,27 @@ func (p *addressParser) checkDomainToken() *InvalidEmail {
 	return p.failure(ReasonKindExpectingATEXT, "Invalid token in domain: "+p.current().value)
 }
 
-func (p *addressParser) checkLabel(label string) *InvalidEmail {
-	if containsNonASCII(label) {
-		// ToASCII still returns the encoded form for many invalid labels.
-		// RFC syntax and DNS lookup deliberately apply different IDNA rules.
-		label, _ = lookupIDNA.ToASCII(label)
-		// UTS #46 can map Unicode separators to dots.
-		for part := range strings.SplitSeq(label, ".") {
-			if len(part) > maxLabelBytes {
-				return p.failure(ReasonKindLabelTooLong, "")
-			}
-		}
-	} else if len(label) > maxLabelBytes {
-		return p.failure(ReasonKindLabelTooLong, "")
+func (p *addressParser) checkLabel(label string) (int, *InvalidEmail) {
+	if len(label) > maxRawIDNALabelBytes {
+		return 0, p.failure(ReasonKindLabelTooLong, "")
 	}
-	if strings.HasPrefix(strings.ToLower(label), "xn--") {
-		if _, err := lookupIDNA.ToASCII(label); err != nil {
-			return p.failure(ReasonKindExpectingATEXT, "Invalid IDNA label")
+	if containsNonASCII(label) || strings.HasPrefix(strings.ToLower(label), "xn--") {
+		ascii, err := lookupIDNA.ToASCII(label)
+		if err != nil || ascii == "" || strings.Contains(ascii, ".") {
+			return 0, p.failure(ReasonKindExpectingATEXT, "Invalid IDNA label")
 		}
+		label = ascii
 	}
-	return nil
+	if len(label) > maxLabelBytes {
+		return 0, p.failure(ReasonKindLabelTooLong, "")
+	}
+	return len(label), nil
 }
 
 func (p *addressParser) saveDomain(start int) *InvalidEmail {
 	p.result.domain = p.input[start:]
 	if len(p.result.domain) > maxDomainBytes {
 		return p.failure(ReasonKindDomainTooLong, "")
-	}
-	if containsNonASCII(p.result.domain) {
-		ascii, err := lookupIDNA.ToASCII(p.result.domain)
-		if err == nil && len(ascii) > maxDomainBytes {
-			return p.failure(ReasonKindDomainTooLong, "")
-		}
 	}
 	return nil
 }

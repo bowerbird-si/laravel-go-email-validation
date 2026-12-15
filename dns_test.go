@@ -19,7 +19,7 @@ func TestDNSUpstreamAddresses(t *testing.T) {
 	}
 	strategy := NewDNSCheckValidation(resolver)
 	for _, address := range []string{
-		"Abc@example.org", "Abc@invalid.example.org", "ABC@example.org",
+		"Abc@example.org", "ABC@example.org",
 		"Abc.123@example.org", "user+mailbox/department=shipping@example.org",
 		"!#$%&'*+-/=?^_`.{|}~@example.org",
 		`"Abc@def"@example.org`, `"sample\ local"@example.org`, `"sample.\local"@example.org`,
@@ -52,7 +52,8 @@ func TestDNSRejectsHostsBeforeResolving(t *testing.T) {
 		}
 	}
 	for _, address := range []string{
-		"alias@.example.com", "alias@bad..example.com", "alias@bad_.example.com",
+		"alias@aא.example.com", "alias@אa.example.com", "alias@.example.com",
+		"alias@" + strings.Repeat("ü", 129) + ".example.com", "alias@bad..example.com", "alias@bad_.example.com",
 		"alias@-bad.example.com", "alias@bad-.example.com", "alias@xn--a.example.com",
 		"alias@" + strings.Repeat("a", 64) + ".example.com",
 		"alias@" + strings.Repeat("ъ", 58) + ".example.com",
@@ -74,22 +75,84 @@ func TestDNSParentWalkAndCap(t *testing.T) {
 		hosts []string
 		valid bool
 	}{
-		{10, []string{"example.com", "z.example.com", "y.z.example.com"}, true},
-		{2, []string{"example.com", "z.example.com"}, false},
-		{1, []string{"example.com"}, false},
+		{10, []string{"x.y.z.example.com", "y.z.example.com"}, true},
+		{2, []string{"x.y.z.example.com", "y.z.example.com"}, true},
+		{1, []string{"x.y.z.example.com"}, false},
 	} {
 		resolver := &recordingResolver{FakeDNSResolver: FakeDNSResolver{A: map[string][]string{
 			"y.z.example.com": {"192.0.2.1"},
 		}}}
-		validation := NewDNSCheckValidation(resolver, WithMaxDNSLookups(test.limit))
+		validation := NewDNSCheckValidation(resolver, WithParentDomainFallback(true), WithMaxDNSLookups(test.limit))
 		if result := validation.Validate(t.Context(), address); result.IsValid() != test.valid || !slices.Equal(resolver.hosts, test.hosts) {
 			t.Errorf("limit %d: result %v, hosts %q", test.limit, result.Error(), resolver.hosts)
 		}
 	}
 	resolver := &recordingResolver{}
-	if got := NewDNSCheckValidation(resolver).Validate(t.Context(), "alias@"+strings.Repeat("x.", 20)+"example.com"); got.IsValid() ||
+	if got := NewDNSCheckValidation(resolver, WithParentDomainFallback(true)).Validate(t.Context(), "alias@"+strings.Repeat("x.", 20)+"example.com"); got.IsValid() ||
 		len(resolver.hosts) != DefaultMaxDNSLookups {
 		t.Errorf("default cap: lookups %d, error %v", len(resolver.hosts), got.Error())
+	}
+}
+
+func TestDNSExactHostAndParentFallback(t *testing.T) {
+	const child = "child.example.com"
+	const parent = "example.com"
+	for _, tc := range []struct {
+		name     string
+		resolver FakeDNSResolver
+		reason   ReasonKind
+	}{
+		{
+			name: "child Null MX",
+			resolver: FakeDNSResolver{
+				MX: map[string][]MXRecord{child: {{Host: "."}}, parent: {{Host: "mx.example.com"}}},
+				A:  map[string][]string{parent: {"192.0.2.1"}},
+			},
+			reason: ReasonKindDomainAcceptsNoMail,
+		},
+		{
+			name: "child SERVFAIL",
+			resolver: FakeDNSResolver{
+				MXErrors: map[string]error{child: errors.New("SERVFAIL")},
+				MX:       map[string][]MXRecord{parent: {{Host: "mx.example.com"}}},
+				A:        map[string][]string{parent: {"192.0.2.1"}},
+			},
+			reason: ReasonKindUnableToGetDNSRecord,
+		},
+		{
+			name: "child MX with parent Null MX",
+			resolver: FakeDNSResolver{MX: map[string][]MXRecord{
+				child: {{Host: "mx.example.com"}}, parent: {{Host: "."}},
+			}},
+		},
+		{
+			name:     "child NODATA",
+			resolver: FakeDNSResolver{MX: map[string][]MXRecord{parent: {{Host: "mx.example.com"}}}},
+			reason:   ReasonKindNoDNSRecord,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, fallback := range []bool{false, true} {
+				resolver := &recordingResolver{FakeDNSResolver: tc.resolver}
+				dns := NewDNSCheckValidation(resolver)
+				if fallback {
+					dns = NewDNSCheckValidation(resolver, WithParentDomainFallback(true))
+				}
+				want, hosts := tc.reason, []string{child}
+				if fallback && want == ReasonKindNoDNSRecord {
+					want, hosts = "", append(hosts, parent)
+				}
+				result := dns.Validate(t.Context(), "alias@"+child)
+				var got ReasonKind
+				if err := result.Error(); err != nil {
+					got = err.Reason.Kind
+				}
+				if got != want || !slices.Equal(resolver.hosts, hosts) {
+					t.Errorf("fallback=%t: got reason %q and hosts %q, want %q and %q",
+						fallback, got, resolver.hosts, want, hosts)
+				}
+			}
+		})
 	}
 }
 
@@ -110,7 +173,11 @@ func TestDNSRecords(t *testing.T) {
 		{name: "A", resolver: FakeDNSResolver{A: a}},
 		{name: "AAAA", resolver: FakeDNSResolver{AAAA: aaaa}},
 		{name: "no records", reason: ReasonKindNoDNSRecord},
-		{name: "AAAA failure ignored", resolver: FakeDNSResolver{AAAAErrors: lookupErrors}, reason: ReasonKindNoDNSRecord},
+		{name: "AAAA-only failure", resolver: FakeDNSResolver{AAAAErrors: lookupErrors}, reason: ReasonKindUnableToGetDNSRecord},
+		{name: "MX with AAAA failure", resolver: FakeDNSResolver{MX: mx, AAAAErrors: lookupErrors}},
+		{name: "malformed MX", resolver: FakeDNSResolver{MX: map[string][]MXRecord{domain: {{Host: "bad host"}}}}, reason: ReasonKindNoDNSRecord},
+		{name: "malformed A", resolver: FakeDNSResolver{A: map[string][]string{domain: {"", "not-an-ip", "::1"}}}, reason: ReasonKindNoDNSRecord},
+		{name: "malformed AAAA", resolver: FakeDNSResolver{AAAA: map[string][]string{domain: {"", "192.0.2.1", "fe80::1%eth0"}}}, reason: ReasonKindNoDNSRecord},
 		{name: "A with AAAA failure", resolver: FakeDNSResolver{A: a, AAAAErrors: lookupErrors}},
 		{name: "MX failure", resolver: FakeDNSResolver{MXErrors: lookupErrors, A: a}, reason: ReasonKindUnableToGetDNSRecord},
 		{name: "A failure", resolver: FakeDNSResolver{AErrors: lookupErrors, MX: mx}, reason: ReasonKindUnableToGetDNSRecord},
@@ -132,7 +199,7 @@ func TestDNSRecords(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			result := NewDNSCheckValidation(test.resolver).Validate(t.Context(), "alias@INVALID.EXAMPLE.COM.")
+			result := NewDNSCheckValidation(test.resolver).Validate(t.Context(), "alias@EXAMPLE.COM.")
 			if test.reason == "" {
 				if result.IsInvalid() {
 					t.Fatalf("unexpected failure: %v", result.Error())

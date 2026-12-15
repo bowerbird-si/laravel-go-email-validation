@@ -22,7 +22,7 @@ Diagnose and fix common validation rejections, DNS lookup issues, filter mode su
 
 **Symptom:** `laravelemail.Rule().FilterUnicode()` or `NewFilterUnicodeValidation()` accepts a UTF-8 local part on an ASCII domain (`example.com`) but rejects a UTF-8 domain label (such as `möller.example`).
 
-**Cause:** Matching PHP's `filter_var($email, FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)`, `filter_unicode` allows UTF-8 runes in the local part (up to 64 code points) while still requiring an ASCII hostname (or Punycode `xn--...` label) in the domain part.
+**Cause:** Matching PHP's `filter_var($email, FILTER_VALIDATE_EMAIL, FILTER_FLAG_EMAIL_UNICODE)`, `filter_unicode` allows Unicode letters and numbers in the local part (up to 64 code points) while still requiring an ASCII hostname (or Punycode `xn--...` label) in the domain part.
 
 **Fix:** Convert non-ASCII domains to Punycode before calling `FilterUnicode`, or use `RFC` + `Spoof` instead of `FilterUnicode` when validating unencoded IDN domains.
 
@@ -54,6 +54,6 @@ Diagnose and fix common validation rejections, DNS lookup issues, filter mode su
 
 **Symptom:** `DNSCheckValidation` fails with `ReasonKindUnableToGetDNSRecord` (code `3`), and `errors.Is(err, emailvalidation.ErrDNSLookupFailed)` is `true` on timeouts or cancellation.
 
-**Cause:** The MX or A lookup failed due to a resolver error, network outage, context cancellation, or `DNSTimeout` expiring.
+**Cause:** An MX, A, or required AAAA lookup failed due to a resolver error, network outage, context cancellation, or `DNSTimeout` expiring.
 
 **Fix:** Pass a `context.Context` with an appropriate request deadline, tune `Config.DNSTimeout` (`EMAIL_VALIDATION_DNS_TIMEOUT`), or supply a custom `DNSResolver` with retry or caching logic appropriate for your environment.

@@ -7,33 +7,37 @@ func (p *addressParser) parseDoubleQuote() *InvalidEmail {
 		return err
 	}
 
-	setSpecialsWarning := true
-	p.position++
-
-	for p.current().kind != '"' && p.current().kind != tokenEnd {
-		if setSpecialsWarning && isQuoteSpecial(p.current().kind) {
-			p.warn(WarningCFWSWithFWS)
-			setSpecialsWarning = false
-		}
-		if p.current().kind == '\\' && p.next().kind == '"' {
-			p.position++
-		}
-		p.position++
-		if !p.escaped() && isQuoteInvalid(p.current().kind) {
+	opening := p.current()
+	for p.position++; ; p.position++ {
+		switch p.current().kind {
+		case '"':
+			if p.next().kind != '@' {
+				return p.failure(ReasonKindExpectingATEXT, "Expecting ATEXT between DQUOTE")
+			}
+			return nil
+		case tokenEnd:
+			return invalidEmail(ReasonKindUnclosedQuotedString, opening.value, "")
+		case TokenNUL, '\r', '\n', '\t':
 			return p.failure(ReasonKindExpectingATEXT, "Expecting ATEXT between DQUOTE")
+		case TokenCRLF:
+			if _, err := p.checkFold(); err != nil {
+				return err
+			}
+			for horizontalSpace(p.next().kind) {
+				p.position++
+			}
+		case '\\':
+			switch p.next().kind {
+			case tokenEnd:
+				return invalidEmail(ReasonKindUnclosedQuotedString, opening.value, "")
+			case TokenNUL, '\r', '\n', TokenCRLF:
+				p.position++
+				return p.failure(ReasonKindExpectingATEXT, "Expecting ATEXT between DQUOTE")
+			default:
+				p.position++
+			}
 		}
 	}
-
-	prev := p.previous()
-	if prev.kind == '\\' {
-		if err := p.checkDQuote(); err != nil {
-			return err
-		}
-	}
-	if p.next().kind != '@' && prev.kind != '\\' {
-		return p.failure(ReasonKindExpectingATEXT, "Expecting ATEXT between DQUOTE")
-	}
-	return nil
 }
 
 func (p *addressParser) checkDQuote() *InvalidEmail {
@@ -47,16 +51,4 @@ func (p *addressParser) checkDQuote() *InvalidEmail {
 	}
 	p.warn(WarningQuotedString, prev.value, p.current().value)
 	return nil
-}
-
-func isQuoteSpecial(kind tokenKind) bool {
-	return kind == '\r' || kind == '\t' || kind == '\n'
-}
-
-func isQuoteInvalid(kind tokenKind) bool {
-	return kind == TokenNUL || kind == '\t' || kind == '\r' || kind == '\n'
-}
-
-func (p *addressParser) escaped() bool {
-	return p.previous().kind == '\\' && p.current().kind != tokenGeneric
 }

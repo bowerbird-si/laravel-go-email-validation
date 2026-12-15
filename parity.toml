@@ -96,7 +96,8 @@ tests = [
 [[ability]]
 id = "validation.rfc.local_part_errors"
 upstream = "RFCValidation local-part syntax, quoting, comment, escaping, and FWS errors"
-status = "covered"
+status = "diverged"
+reason = "Validates CR/LF before escapes, rejects NUL and malformed comments, and accepts an escaped backslash before a closing quote under RFC 5322."
 core = true
 tests = [
   "conformance_core_test.go::TestCoreConformanceRFC",
@@ -107,7 +108,8 @@ tests = [
 [[ability]]
 id = "validation.rfc.domain_part_errors"
 upstream = "RFCValidation domain-part syntax, hyphen, label length (ASCII and IDN), and domain length errors"
-status = "covered"
+status = "diverged"
+reason = "Checks each IDNA label independently, accepts 63-byte non-initial labels under RFC 1035, and reports extra closing comment parentheses immediately."
 core = true
 tests = [
   "conformance_core_test.go::TestCoreConformanceRFC",
@@ -186,7 +188,8 @@ tests = [
 [[ability]]
 id = "validation.dns.mx_and_fallback"
 upstream = "DNSCheckValidation MX, A, and AAAA lookup, IDN punycode conversion, and parent-domain walk"
-status = "covered"
+status = "diverged"
+reason = "Checks the exact host by default under RFC 5321 and RFC 7505. Opt-in parent fallback stops on Null MX or lookup errors and uses validated records."
 core = true
 tests = [
   "conformance_core_test.go::TestCoreConformanceDNS",

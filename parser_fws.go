@@ -3,9 +3,6 @@ package emailvalidation
 func horizontalSpace(kind tokenKind) bool { return kind == ' ' || kind == '\t' }
 
 func (p *addressParser) parseFWS() *InvalidEmail {
-	if p.escaped() {
-		return nil
-	}
 	kind, next, prev := p.current().kind, p.next().kind, p.previous().kind
 	switch kind {
 	case TokenCRLF:
@@ -14,16 +11,21 @@ func (p *addressParser) parseFWS() *InvalidEmail {
 		}
 	case '\r':
 		return p.failure(ReasonKindCRNoLF, "")
-	case ' ', '\t', '\n':
+	case '\n':
+		if next == tokenGeneric && prev != '@' {
+			return p.failure(ReasonKindAtextAfterCFWS, "")
+		}
+		return p.failure(ReasonKindExpectingCTEXT, "")
+	case ' ', '\t':
+		if prev == '\\' {
+			return nil
+		}
 	default:
 		return nil
 	}
 
 	if next == tokenGeneric && prev != '@' {
 		return p.failure(ReasonKindAtextAfterCFWS, "")
-	}
-	if kind == '\n' || kind == TokenNUL {
-		return p.failure(ReasonKindExpectingCTEXT, "")
 	}
 	if next == '@' || prev == '@' {
 		p.warn(WarningCFWSNearAt)
@@ -33,7 +35,7 @@ func (p *addressParser) parseFWS() *InvalidEmail {
 	return nil
 }
 
-// checkFold verifies that a CRLF introduces whitespace in domain literals.
+// checkFold verifies that a CRLF is followed by horizontal whitespace.
 func (p *addressParser) checkFold() (tokenKind, *InvalidEmail) {
 	next := p.next().kind
 	if !horizontalSpace(next) {

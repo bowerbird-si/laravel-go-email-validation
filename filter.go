@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -34,7 +35,7 @@ func (*FilterUnicodeValidation) Validate(_ context.Context, email string) Result
 }
 
 func filterEmail(email string, allowUnicode bool) Result {
-	if len(email) > 320 {
+	if len(email) > maxEmailBytes {
 		return Result{err: invalidEmail(ReasonKindInputTooLong, "", "")}
 	}
 	at := strings.LastIndexByte(email, '@')
@@ -65,45 +66,60 @@ func validFilterLocal(local string, allowUnicode bool) bool {
 	if !utf8.ValidString(local) {
 		return false
 	}
-	if local[0] == '"' {
-		return validFilterQuoted(local, allowUnicode)
-	}
-	prev := '.'
-	for _, char := range local {
-		switch {
-		case char == '.' && prev != '.':
-		case char >= utf8.RuneSelf && allowUnicode:
-		case char < utf8.RuneSelf && (asciiLetter(byte(char)) || asciiDigit(byte(char)) ||
-			strings.ContainsRune("!#$%&'*+-/=?^_`{|}~", char)):
-		default:
+	for local != "" {
+		wordLength := 0
+		if local[0] == '"' {
+			wordLength = filterQuotedLength(local, allowUnicode)
+		} else {
+			for i, char := range local {
+				if !validFilterAtomRune(char, allowUnicode) {
+					break
+				}
+				wordLength = i + utf8.RuneLen(char)
+			}
+		}
+		if wordLength == 0 {
 			return false
 		}
-		prev = char
+		if wordLength == len(local) {
+			return true
+		}
+		if local[wordLength] != '.' {
+			return false
+		}
+		local = local[wordLength+1:]
 	}
-	return prev != '.'
+	return false
 }
 
-func validFilterQuoted(local string, allowUnicode bool) bool {
-	if len(local) < 2 || local[len(local)-1] != '"' {
-		return false
+func validFilterAtomRune(char rune, allowUnicode bool) bool {
+	if char >= utf8.RuneSelf {
+		return allowUnicode && (unicode.IsLetter(char) || unicode.IsNumber(char))
 	}
+	return asciiLetter(byte(char)) || asciiDigit(byte(char)) ||
+		strings.ContainsRune("!#$%&'*+-/=?^_`{|}~", char)
+}
+
+func filterQuotedLength(local string, allowUnicode bool) int {
 	escaped := false
-	for _, char := range local[1 : len(local)-1] {
+	for i, char := range local[1:] {
 		switch {
 		case escaped:
 			if char < 0x20 || char > 0x7e {
-				return false
+				return 0
 			}
 			escaped = false
 		case char == '\\':
 			escaped = true
-		case char >= utf8.RuneSelf && allowUnicode:
-		case char >= 0x21 && char <= 0x7e && char != '"':
+		case char == '"':
+			return i + 2
+		case char >= utf8.RuneSelf && allowUnicode && (unicode.IsLetter(char) || unicode.IsNumber(char)):
+		case char >= 0x21 && char <= 0x7e:
 		default:
-			return false
+			return 0
 		}
 	}
-	return !escaped
+	return 0
 }
 
 func validFilterDomain(domain string) bool {

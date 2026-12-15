@@ -3,9 +3,12 @@ package emailvalidation
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 // DefaultMaxDNSLookups bounds the number of candidate domains checked per address.
@@ -23,7 +26,9 @@ var reservedDNSTopLevelNames = [...]string{
 
 // MXRecord identifies the mail exchanger and preference for a host.
 type MXRecord struct {
+	// Host is the mail exchanger's DNS name. An empty name or "." represents Null MX.
 	Host string
+	// Pref is the MX preference from the record. Lower values take priority in SMTP.
 	Pref uint16
 }
 
@@ -42,13 +47,21 @@ type DNSResolver interface {
 // DNSOption configures DNSCheckValidation.
 type DNSOption func(*dnsConfig)
 
-// WithMaxDNSLookups limits the parent-domain walk to a positive number
-// of candidate domains. For example, WithMaxDNSLookups(1) checks only the suffix.
+// WithMaxDNSLookups limits the walk to a positive number of candidate
+// domains. For example, WithMaxDNSLookups(1) checks only the exact host.
 func WithMaxDNSLookups(limit int) DNSOption {
 	return func(config *dnsConfig) { config.maxLookups = limit }
 }
 
-// DNSCheckValidation checks whether a host or parent domain accepts mail.
+// WithParentDomainFallback allows a walk from the exact host to its
+// two-label suffix when the preceding candidate has no usable DNS records.
+// For example, WithParentDomainFallback(true) can check example.com after
+// an empty result for sub.example.com.
+func WithParentDomainFallback(enabled bool) DNSOption {
+	return func(config *dnsConfig) { config.parentFallback = enabled }
+}
+
+// DNSCheckValidation checks whether the exact host accepts mail by default.
 // PHP equivalent: Egulias\EmailValidator\Validation\DNSCheckValidation.
 type DNSCheckValidation struct {
 	resolver DNSResolver
@@ -56,7 +69,8 @@ type DNSCheckValidation struct {
 }
 
 type dnsConfig struct {
-	maxLookups int
+	maxLookups     int
+	parentFallback bool
 }
 
 // NewDNSCheckValidation constructs a strategy. A nil resolver uses NetDNSResolver.
@@ -74,8 +88,9 @@ func NewDNSCheckValidation(resolver DNSResolver, opts ...DNSOption) *DNSCheckVal
 	return &DNSCheckValidation{resolver: resolver, config: config}
 }
 
-// Validate checks DNS records starting with the two-label suffix and walking
-// toward the full host. Use an RFC strategy when address syntax also matters.
+// Validate checks DNS records for the exact host first. An optional parent
+// walk stops on usable records, Null MX, or lookup failure. Use an RFC
+// strategy when address syntax also matters.
 // PHP equivalent: Egulias\EmailValidator\Validation\DNSCheckValidation::isValid.
 func (v *DNSCheckValidation) Validate(ctx context.Context, email string) Result {
 	if v.resolver == nil || v.config.maxLookups <= 0 {
@@ -93,25 +108,25 @@ func (v *DNSCheckValidation) Validate(ctx context.Context, email string) Result 
 		return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
 	}
 
-	labels := strings.Split(host, ".")
-	var lookupFailure *InvalidEmail
-	for count := 2; count <= len(labels) && count-1 <= v.config.maxLookups; count++ {
-		result := v.checkHost(ctx, strings.Join(labels[len(labels)-count:], "."))
-		if result.IsValid() || result.err.Reason.Kind == ReasonKindDomainAcceptsNoMail {
+	candidates := 1
+	if v.config.parentFallback {
+		candidates = min(strings.Count(host, "."), v.config.maxLookups)
+	}
+	var result Result
+	for range candidates {
+		result = v.checkHost(ctx, host)
+		if result.IsValid() || result.err.Reason.Kind != ReasonKindNoDNSRecord {
 			return result
 		}
-		if result.err.Reason.Kind == ReasonKindUnableToGetDNSRecord {
-			lookupFailure = result.err
-		}
-		if ctx.Err() != nil {
-			return dnsFailure(ctx.Err())
-		}
+		_, host, _ = strings.Cut(host, ".")
 	}
-	if lookupFailure != nil {
-		return Result{err: lookupFailure}
-	}
-	return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
+	return result
 }
+
+var dnsIDNA = idna.New(
+	idna.MapForLookup(), idna.StrictDomainName(true), idna.ValidateLabels(true),
+	idna.VerifyDNSLength(true), idna.BidiRule(),
+)
 
 func dnsHost(email string) (host string, reserved, valid bool) {
 	host = email[strings.LastIndexByte(email, '@')+1:]
@@ -122,12 +137,17 @@ func dnsHost(email string) (host string, reserved, valid bool) {
 	}
 	// UTS #46 folds these separators to dots. Doing it before the first
 	// reserved-name check also handles IDNs with an alternate separator.
-	host = dnsSeparators.Replace(host)
+	host = domainSeparators.Replace(host)
 	host = strings.TrimRight(host, ".")
 	if dnsReserved(host) {
 		return strings.ToLower(host), true, false
 	}
-	ascii, err := lookupIDNA.ToASCII(host)
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) > maxRawIDNALabelBytes {
+			return "", false, false
+		}
+	}
+	ascii, err := dnsIDNA.ToASCII(host)
 	if err != nil {
 		return "", false, false
 	}
@@ -137,8 +157,6 @@ func dnsHost(email string) (host string, reserved, valid bool) {
 	}
 	return host, false, len(host) <= maxDomainBytes && validDNSLabels(host)
 }
-
-var dnsSeparators = strings.NewReplacer("\u3002", ".", "\uff0e", ".", "\uff61", ".")
 
 func dnsReserved(host string) bool {
 	dot := strings.LastIndexByte(host, '.')
@@ -179,7 +197,7 @@ func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) Result 
 	for _, record := range mx {
 		if record.Host == "" || record.Host == "." {
 			hasNull = true
-		} else {
+		} else if target := strings.TrimRight(record.Host, "."); len(target) <= maxDomainBytes && validDNSLabels(target) {
 			hasMX = true
 		}
 	}
@@ -195,18 +213,28 @@ func (v *DNSCheckValidation) checkHost(ctx context.Context, host string) Result 
 	if err != nil || ctx.Err() != nil {
 		return dnsFailure(contextError(ctx, err))
 	}
-	if hasMX || len(addresses) != 0 {
+	if hasMX || hasDNSAddress(addresses, netip.Addr.Is4) {
 		return Result{}
 	}
 
 	ipv6, err := v.resolver.LookupAAAA(ctx, host)
-	if ctx.Err() != nil {
-		return dnsFailure(ctx.Err())
+	if err != nil || ctx.Err() != nil {
+		return dnsFailure(contextError(ctx, err))
 	}
-	if err == nil && len(ipv6) != 0 {
+	if hasDNSAddress(ipv6, netip.Addr.Is6) {
 		return Result{}
 	}
 	return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
+}
+
+func hasDNSAddress(records []string, matchesFamily func(netip.Addr) bool) bool {
+	for _, record := range records {
+		addr, err := netip.ParseAddr(record)
+		if err == nil && addr.Zone() == "" && matchesFamily(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func contextError(ctx context.Context, err error) error {
@@ -230,11 +258,17 @@ func dnsFailure(cause error) Result {
 // FakeDNSResolver returns fixture data without network access. Initialize its
 // maps before using it concurrently and treat the maps as read-only afterward.
 type FakeDNSResolver struct {
-	MX         map[string][]MXRecord
-	A          map[string][]string
-	AAAA       map[string][]string
-	MXErrors   map[string]error
-	AErrors    map[string]error
+	// MX maps hostnames to mail exchanger records.
+	MX map[string][]MXRecord
+	// A maps hostnames to IPv4 address records.
+	A map[string][]string
+	// AAAA maps hostnames to IPv6 address records.
+	AAAA map[string][]string
+	// MXErrors maps hostnames to simulated MX lookup errors.
+	MXErrors map[string]error
+	// AErrors maps hostnames to simulated A lookup errors.
+	AErrors map[string]error
+	// AAAAErrors maps hostnames to simulated AAAA lookup errors.
 	AAAAErrors map[string]error
 }
 

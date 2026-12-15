@@ -203,6 +203,9 @@ func assertResultMatchesFixture(t *testing.T, id string, res emailvalidation.Res
 				return
 			}
 			gotErr := res.Error()
+			if gotErr.Error() != exp.Error.Description {
+				t.Errorf("%s: error description = %q, want %q", id, gotErr.Error(), exp.Error.Description)
+			}
 			if exp.Error.Kind == "MultipleErrors" {
 				if !gotErr.IsMultiple {
 					t.Errorf("%s: IsMultiple = false, want true", id)
@@ -242,6 +245,23 @@ func TestCoreConformanceRFC(t *testing.T) {
 		t.Run(tc.ID, func(t *testing.T) {
 			exp := outs[tc.ID]
 			res := v.Validate(tc.Email, rfc)
+			switch tc.ID {
+			case "rfc-invalid-quoted-trailing-backslash":
+				// RFC 5322 permits an escaped backslash followed by a closing quote.
+				if res.IsInvalid() || res.LocalPart() != `"user\\"` || res.DomainPart() != "example.com" ||
+					!res.HasWarning(emailvalidation.WarningQuotedString) {
+					t.Fatalf("escaped backslash: got %v, parts %q and %q, warnings %v",
+						res.Error(), res.LocalPart(), res.DomainPart(), res.Warnings())
+				}
+				return
+			case "rfc-invalid-second-label-63-quirk":
+				// RFC 1035's 63-byte limit applies to the label without its separator.
+				if res.IsInvalid() || res.LocalPart() != "alice" || res.DomainPart() != tc.Email[len("alice@"):] || res.HasWarnings() {
+					t.Fatalf("63-byte label: got %v, parts %q and %q, warnings %v",
+						res.Error(), res.LocalPart(), res.DomainPart(), res.Warnings())
+				}
+				return
+			}
 			assertResultMatchesFixture(t, tc.ID, res, exp, true)
 			if exp.LocalPart != nil && res.IsValid() && res.LocalPart() != *exp.LocalPart {
 				t.Errorf("%s: local_part = %q, want %q", tc.ID, res.LocalPart(), *exp.LocalPart)
@@ -308,17 +328,23 @@ func TestCoreConformanceDNS(t *testing.T) {
 			exp := outs[tc.ID]
 			dns := emailvalidation.NewDNSCheckValidation(resolverFromZones(tc.Zones))
 			res := v.ValidateContext(context.Background(), tc.Email, dns)
-			if tc.ID == "dns-invalid-missing-type-key" {
-				// Go's typed DNSResolver cannot represent an untyped PHP dns_get_record
-				// array missing a "type" key; it still fails with ReasonKindNoDNSRecord (5).
-				if res.IsValid() || res.Error() == nil || res.Error().Reason.Kind != emailvalidation.ReasonKindNoDNSRecord {
-					t.Errorf("%s: got valid=%v err=%v, want invalid with ReasonKindNoDNSRecord", tc.ID, res.IsValid(), res.Error())
+			if tc.ID == "dns-valid-parent-domain-walk" {
+				// RFC 5321 and RFC 7505 use the recipient's exact hostname.
+				if err := res.Error(); err == nil || err.Reason.Kind != emailvalidation.ReasonKindNoDNSRecord {
+					t.Fatalf("exact host: got %v, want NoDNSRecord", err)
 				}
+				fallback := emailvalidation.NewDNSCheckValidation(resolverFromZones(tc.Zones), emailvalidation.WithParentDomainFallback(true))
+				assertResultMatchesFixture(t, tc.ID, v.Validate(tc.Email, fallback), exp, true)
 				return
 			}
-			// Note: PHP retains an earlier NoDNSRecord error even when a subdomain
-			// later succeeds (dns-valid-subdomain-when-parent-empty). Go's immutable
-			// Result has Error()==nil whenever IsValid()==true.
+			if tc.ID == "dns-invalid-missing-type-key" {
+				// The typed resolver cannot represent a PHP array missing a
+				// record type. It still produces the same NoDNSRecord error.
+				exp.HasWarnings = false
+				exp.Warnings = nil
+			}
+			// PHP can retain the earlier NoDNSRecord diagnostic on a valid
+			// subdomain or IDN result. A successful Go result has no error.
 			checkErr := exp.Valid == nil || !*exp.Valid
 			assertResultMatchesFixture(t, tc.ID, res, exp, checkErr)
 		})

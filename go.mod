@@ -5,6 +5,7 @@ go 1.27
 toolchain go1.27.5
 
 require (
+	github.com/go-typeset/bidi v0.3.1
 	go.laravel.com v0.3.0
 	golang.org/x/net v0.65.0
 	golang.org/x/text v0.45.0

@@ -14,6 +14,13 @@ func TestFilterValidation(t *testing.T) {
 		{"alias@example.com", true, true},
 		{"!#$%&'*+-/=?^_`{|}~.alias@sub.example.net", true, true},
 		{`""@example.com`, true, true},
+		{`"a"."b"@example.com`, true, true},
+		{`a."b".c@example.com`, true, true},
+		{`"a".""@example.com`, true, true},
+		{`"a""b"@example.com`, false, false},
+		{`"a".@example.com`, false, false},
+		{`"a"..b@example.com`, false, false},
+		{`"a.b"."é".١@example.com`, false, true},
 		{`"a@b,>"@example.com`, true, true},
 		{`"a\ b"@example.com`, true, true},
 		{`"a\"b"@example.com`, true, true},
@@ -58,13 +65,40 @@ func TestFilterValidation(t *testing.T) {
 		{strings.Repeat("ü", 65) + "@example.com", false, false},
 		{strings.Repeat("ü", 64) + "@" + strings.Repeat(strings.Repeat("a", 63)+".", 3) + "com", false, false},
 		{"a@" + strings.Repeat("a", 64) + ".example.com", false, false},
-		{strings.Repeat("a", 64) + "@" + strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("a", 49) + ".example.com", true, true},
-		{strings.Repeat("a", 64) + "@" + strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("a", 50) + ".example.com", false, false},
 	} {
 		ascii := NewFilterValidation().Validate(t.Context(), test.address)
 		international := NewFilterUnicodeValidation().Validate(t.Context(), test.address)
 		if ascii.IsValid() != test.ascii || international.IsValid() != test.unicode {
 			t.Errorf("filter %q: ASCII %v, Unicode %v", test.address, ascii.Error(), international.Error())
+		}
+	}
+}
+
+func TestFilterEmailByteLimit(t *testing.T) {
+	for _, length := range []int{254, 255, 258} {
+		suffix := strings.Repeat(strings.Repeat("a", 60)+".", 2) + "example.com"
+		domain := strings.Repeat("a", length-64-2-len(suffix)) + "." + suffix
+		for _, local := range []string{strings.Repeat("a", 64), strings.Repeat("é", 32)} {
+			address := local + "@" + domain
+			if len(address) != length {
+				t.Fatalf("test generated length %d, want %d", len(address), length)
+			}
+			if got := NewFilterUnicodeValidation().Validate(t.Context(), address); got.IsValid() != (length == 254) {
+				t.Errorf("Unicode filter at %d bytes: %v", length, got.Error())
+			}
+			if got := NewFilterValidation().Validate(t.Context(), address); got.IsValid() != (length == 254 && local[0] == 'a') {
+				t.Errorf("ASCII filter at %d bytes: %v", length, got.Error())
+			}
+		}
+	}
+}
+
+func TestFilterRejectsNonLetterOrNumberUnicode(t *testing.T) {
+	for _, char := range []string{"😀", "€", "\u0301", "\u202e", "\x00", "\r", "\n", "\t"} {
+		for _, local := range []string{"a" + char, `"a` + char + `"`} {
+			if result := NewFilterUnicodeValidation().Validate(t.Context(), local+"@example.com"); result.IsValid() {
+				t.Errorf("Unicode filter accepted local part %q", local)
+			}
 		}
 	}
 }

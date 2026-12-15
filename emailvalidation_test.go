@@ -136,28 +136,56 @@ func TestParserRejectsUnsafeInput(t *testing.T) {
 			t.Errorf("ParseEmail(%q) = %v, want %s", test.input, err, test.kind)
 		}
 	}
-	// Obsolete RFC 5322 constructs emit warnings under RFCValidation and fail NoRFCWarningsValidation.
-	strict := NewNoRFCWarningsValidation()
-	v := New()
 	for _, input := range []string{
 		"a\r\n @example.com",
 		"\"a\r\n b\"@example.com",
-		"\"\t\"@invalid.example.com",
-		"\"\r\"@invalid.example.com",
 		"a@[\n]",
 	} {
-		rfcRes := ParseEmail(input)
-		if rfcRes.IsInvalid() || !rfcRes.HasWarnings() {
-			t.Errorf("RFCValidation(%q) = valid:%v warnings:%v, want valid with warnings", input, rfcRes.IsValid(), rfcRes.Warnings())
+		if result := ParseEmail(input); result.IsInvalid() || !result.HasWarnings() {
+			t.Errorf("ParseEmail(%q) = %v, warnings %v; want valid with warnings", input, result.Error(), result.Warnings())
 		}
-		strictRes := v.Validate(input, strict)
-		if strictRes.IsValid() || strictRes.Error().Reason.Kind != ReasonKindRFCWarnings {
-			t.Errorf("NoRFCWarningsValidation(%q) = %v, want ReasonKindRFCWarnings", input, strictRes.Error())
+	}
+	for _, input := range []string{
+		"a\r\n @example.com", "\"a\r\n b\"@example.com", "a@[\n]",
+		"a\\\r@example.com", "a\\\n@example.com", "a\\\r\n@example.com",
+		"a(\x00)@example.com", "a@ex\x00ample.com", "a@[\x00]",
+	} {
+		for _, strategy := range []Validation{NewNoRFCWarningsValidation(), NewMessageIDValidation()} {
+			if result := strategy.Validate(t.Context(), input); result.IsValid() {
+				t.Errorf("%T accepted %q", strategy, input)
+			}
 		}
+	}
+	for _, input := range []string{
+		"a\\\r@example.com", "a\\\n@example.com", "a\\\r\n@example.com",
+		"a(\x00)@example.com", "a(\r)@example.com", "a(\n)@example.com", "a(\r\n)@example.com",
+		"\"\t\"@example.com", "\"\r\"@example.com", "\"\x00\"@example.com", "\"a\r\nb\"@example.com",
+		`"user\\\"@example.com`,
+	} {
+		if result := ParseEmail(input); result.IsValid() {
+			t.Errorf("ParseEmail accepted %q", input)
+		}
+	}
+	if err := ParseEmail("a())(()@example.com", WithMaxCommentDepth(1)).Error(); err == nil ||
+		err.Reason.Kind != ReasonKindUnOpenedComment || err.Token != ")" {
+		t.Errorf("extra closing parenthesis: %v", err)
+	}
+	if err := ParseMessageID("a@[\x00]").Error(); err == nil || err.Code() != 129 || err.Token != "\x00" {
+		t.Errorf("message ID literal NUL: %v", err)
 	}
 }
 
 func TestDomainLengthBoundaries(t *testing.T) {
+	if got := ParseEmail("a@ok。" + strings.Repeat("a", 63) + "．example｡com"); got.IsInvalid() {
+		t.Errorf("63-byte label with Unicode dots: %v", got.Error())
+	}
+	for _, domain := range []string{
+		"ok.xn--a.com", "ok。xn--a.com", "ok.é_.com", strings.Repeat("ü", 129) + ".example.com",
+	} {
+		if result := ParseEmail("a@" + domain); result.IsValid() {
+			t.Errorf("ParseEmail accepted invalid IDNA domain %q", domain)
+		}
+	}
 	first := strings.Repeat("a", 63)
 	rest := strings.Repeat("b", 62)
 	domain := strings.Join([]string{first, rest, rest, strings.Repeat("x", 52), "example.com"}, ".")

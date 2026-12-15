@@ -1,5 +1,5 @@
 tagline = "Go port of egulias/email-validator: RFC email, DNS, and Unicode spoof validation for Laravel for Go."
-lead = "Validates email addresses and message IDs against RFC 5321/5322/6531 with bounded parsers, pluggable DNS mail-acceptability lookups, embedded Unicode 16.0.0 UTS #39 mixed-script and confusable checks, and a Laravel for Go validation rule adapter. Verified against 245 PHP-generated fixtures."
+lead = "Validates email addresses and message IDs against RFC 5321/5322/6531 with bounded parsers, pluggable DNS mail-acceptability lookups, embedded Unicode 16.0.0 UTS #39 mixed-script and confusable checks, and a Laravel for Go validation rule adapter. Tested against 245 PHP-generated fixtures."
 install = "go get github.com/bowerbird-si/laravel-go-email-validation"
 
 [[feature]]
@@ -8,15 +8,15 @@ text = "Ports RFCValidation, NoRFCWarningsValidation, MessageIDValidation, DNSCh
 
 [[feature]]
 title = "Laravel email rule mapping"
-text = "laravelemail.Rule() and laravelemail.FromSpec() map email:rfc,strict,dns,spoof,filter,filter_unicode with Laravel's 254-byte and CR/LF pre-checks."
+text = "laravelemail.Rule() and laravelemail.FromSpec() map email:rfc,strict,dns,spoof,filter,filter_unicode with a 254-byte cap and upfront rejection of blank values, CR, LF, and NUL."
 
 [[feature]]
-title = "Framework-free core module"
-text = "Import github.com/bowerbird-si/laravel-go-email-validation in any Go service, worker, or CLI without pulling in go.laravel.com."
+title = "Framework-free core package"
+text = "Import github.com/bowerbird-si/laravel-go-email-validation in any Go service, worker, or CLI without importing go.laravel.com into the core package."
 
 [[feature]]
 title = "Pluggable DNS with fake resolver"
-text = "DNSCheckValidation runs behind a DNSResolver interface with RFC 7505 Null MX rejection, IDNA UTS #46 conversion, bounded walks, and FakeDNSResolver for offline tests."
+text = "DNSCheckValidation runs behind a DNSResolver interface with RFC 7505 Null MX rejection, strict IDNA, exact-host checks by default, and FakeDNSResolver for offline tests."
 
 [[feature]]
 title = "Embedded Unicode 16.0.0 UTS #39 spoof checks"
@@ -24,7 +24,7 @@ text = "Detects mixed-script spoofs, computes UTS #39 confusable skeletons with 
 
 [[feature]]
 title = "Verified against 245 PHP fixtures"
-text = "Covers all 26 abilities against normative PHP 8.5 fixtures, backed by 5 Go native fuzz targets with committed seed corpora."
+text = "Tracks 26 abilities, with 23 covered and 3 deliberate differences. Five Go fuzz targets include committed seed corpora."
 
 [[example]]
 title = "Validate a Laravel for Go form field"

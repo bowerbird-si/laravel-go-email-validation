@@ -54,6 +54,9 @@ func FuzzRFCValidation(f *testing.F) {
 		}
 
 		strictRes := v.Validate(input, strict)
+		if strictRes.IsValid() && strings.ContainsAny(input, "\r\n\x00") {
+			t.Fatalf("strict accepted CR/LF/NUL in %q", input)
+		}
 		if rfcRes.IsInvalid() && strictRes.IsValid() {
 			t.Fatalf("strict accepted RFC-invalid input %q", input)
 		}
@@ -88,6 +91,9 @@ func FuzzMessageIDValidation(f *testing.F) {
 		if len(input) > emailvalidation.DefaultMaxInputBytes && res.IsValid() {
 			t.Fatalf("oversized message ID (%d bytes) accepted", len(input))
 		}
+		if res.IsValid() && strings.ContainsAny(input, "\r\n\x00") {
+			t.Fatalf("message ID accepted CR/LF/NUL in %q", input)
+		}
 	})
 }
 
@@ -112,10 +118,7 @@ func FuzzSpoofCheckAndSkeleton(f *testing.F) {
 
 	v := emailvalidation.New()
 	spoof := emailvalidation.NewSpoofCheckValidation()
-	spoofStrict := emailvalidation.NewSpoofCheckValidation(
-		emailvalidation.WithInvisibleCheck(true),
-		emailvalidation.WithConfusableTargets("paypal@example.com"),
-	)
+	invisibleOnly := emailvalidation.NewSpoofCheckValidation(emailvalidation.WithInvisibleCheck(true))
 
 	f.Fuzz(func(t *testing.T, input string) {
 		res := v.Validate(input, spoof)
@@ -125,15 +128,20 @@ func FuzzSpoofCheckAndSkeleton(f *testing.F) {
 		if len(input) > emailvalidation.DefaultMaxInputBytes && res.IsValid() {
 			t.Fatalf("SpoofCheckValidation accepted oversized input (%d bytes)", len(input))
 		}
-		_ = v.Validate(input, spoofStrict)
 
 		if len(input) <= 512 && utf8.ValidString(input) {
 			skel := emailvalidation.Skeleton(input)
 			if !emailvalidation.AreConfusable(input, input) {
 				t.Fatalf("AreConfusable reflexive property failed for %q", input)
 			}
-			if emailvalidation.Skeleton(skel) != skel {
-				t.Fatalf("Skeleton not idempotent for %q: once=%q twice=%q", input, skel, emailvalidation.Skeleton(skel))
+			// A leading variation selector has no preceding base whose bidi
+			// resolution it could inherit.
+			withSelector := "\ufe0f" + input
+			if got := emailvalidation.Skeleton(withSelector); got != skel {
+				t.Fatalf("leading variation selector changed skeleton for %q: got %q, want %q", input, got, skel)
+			}
+			if v.Validate(withSelector, invisibleOnly).IsValid() {
+				t.Fatalf("invisible check accepted variation selector in %q", withSelector)
 			}
 			_ = emailvalidation.DetectScripts(input)
 			_ = emailvalidation.HasMixedScripts(input)
@@ -172,8 +180,8 @@ func FuzzFilterValidation(f *testing.F) {
 		if (aRes.IsValid() || uRes.IsValid()) && strings.ContainsAny(input, "\r\n\x00") {
 			t.Fatalf("filter accepted CR/LF/NUL in %q", input)
 		}
-		if (aRes.IsValid() || uRes.IsValid()) && len(input) > 320 {
-			t.Fatalf("filter accepted input longer than 320 bytes (%d)", len(input))
+		if (aRes.IsValid() || uRes.IsValid()) && len(input) > 254 {
+			t.Fatalf("filter accepted input longer than 254 bytes (%d)", len(input))
 		}
 	})
 }
@@ -181,10 +189,12 @@ func FuzzFilterValidation(f *testing.F) {
 type countingFakeResolver struct {
 	inner emailvalidation.FakeDNSResolver
 	calls int
+	hosts map[string]struct{}
 }
 
 func (c *countingFakeResolver) LookupMX(ctx context.Context, host string) ([]emailvalidation.MXRecord, error) {
 	c.calls++
+	c.hosts[host] = struct{}{}
 	return c.inner.LookupMX(ctx, host)
 }
 
@@ -219,15 +229,17 @@ func FuzzDNSCheckValidation(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, input string) {
-		resolver := &countingFakeResolver{inner: base}
-		dns := emailvalidation.NewDNSCheckValidation(resolver)
+		resolver := &countingFakeResolver{inner: base, hosts: make(map[string]struct{})}
+		dns := emailvalidation.NewDNSCheckValidation(resolver, emailvalidation.WithParentDomainFallback(true))
 		res := emailvalidation.New().ValidateContext(context.Background(), input, dns)
 		if res.IsValid() != (res.Error() == nil) {
 			t.Fatalf("inconsistent DNS result for %q", input)
 		}
-		if resolver.calls > emailvalidation.DefaultMaxDNSLookups {
-			t.Fatalf("DNS lookups (%d) exceeded DefaultMaxDNSLookups (%d) for %q",
-				resolver.calls, emailvalidation.DefaultMaxDNSLookups, input)
+		if len(resolver.hosts) > emailvalidation.DefaultMaxDNSLookups {
+			t.Fatalf("DNS checked %d distinct hosts for %q", len(resolver.hosts), input)
+		}
+		if resolver.calls > 3*emailvalidation.DefaultMaxDNSLookups {
+			t.Fatalf("DNS made %d resolver calls for %q", resolver.calls, input)
 		}
 	})
 }

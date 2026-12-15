@@ -1,6 +1,9 @@
 package emailvalidation
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 // RFCValidation validates RFC email syntax and collects warnings.
 // PHP equivalent: Egulias\EmailValidator\Validation\RFCValidation.
@@ -17,7 +20,7 @@ func NewRFCValidation(opts ...ParserOption) *RFCValidation {
 // Validate parses an email and reports syntax errors and warnings.
 // PHP equivalent: Egulias\EmailValidator\Validation\RFCValidation::isValid.
 func (v *RFCValidation) Validate(_ context.Context, email string) Result {
-	return parseAddress(email, v.config, false)
+	return parseAddress(email, v.config, parseRFC)
 }
 
 // NoRFCWarningsValidation requires RFC syntax without warnings.
@@ -35,7 +38,7 @@ func NewNoRFCWarningsValidation(opts ...ParserOption) *NoRFCWarningsValidation {
 // Validate parses an email and fails if parsing produces any warning.
 // PHP equivalent: Egulias\EmailValidator\Validation\NoRFCWarningsValidation::isValid.
 func (v *NoRFCWarningsValidation) Validate(_ context.Context, email string) Result {
-	result := parseAddress(email, v.config, false)
+	result := parseAddress(email, v.config, parseStrict)
 	if result.IsValid() && result.HasWarnings() {
 		result.err = invalidEmail(ReasonKindRFCWarnings, "", "")
 	}
@@ -57,5 +60,8 @@ func NewMessageIDValidation(opts ...ParserOption) *MessageIDValidation {
 // Validate parses an unbracketed message identifier.
 // PHP equivalent: Egulias\EmailValidator\Validation\MessageIDValidation::isValid.
 func (v *MessageIDValidation) Validate(_ context.Context, id string) Result {
-	return parseAddress(id, v.config, true)
+	if len(id) <= v.config.maxInputBytes && v.config.maxCommentDepth > 0 && strings.IndexByte(id, 0) >= 0 {
+		return Result{err: invalidEmail(ReasonKindExpectingATEXT, "\x00", "Invalid token found")}
+	}
+	return parseAddress(id, v.config, parseMessageID)
 }

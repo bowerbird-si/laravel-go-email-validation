@@ -1,6 +1,9 @@
 package emailvalidation
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
 	// DefaultMaxInputBytes is the maximum input length before parsing begins.
@@ -49,7 +52,7 @@ func parserOptions(opts []ParserOption) parserConfig {
 // ParseEmail validates RFC email syntax and returns the parsed parts and warnings.
 // PHP equivalent: Egulias\EmailValidator\EmailParser::parse.
 func ParseEmail(email string, opts ...ParserOption) Result {
-	return parseAddress(email, parserOptions(opts), false)
+	return parseAddress(email, parserOptions(opts), parseRFC)
 }
 
 type addressParser struct {
@@ -61,7 +64,15 @@ type addressParser struct {
 	result    Result
 }
 
-func parseAddress(input string, config parserConfig, messageID bool) Result {
+type parserMode uint8
+
+const (
+	parseRFC parserMode = iota
+	parseStrict
+	parseMessageID
+)
+
+func parseAddress(input string, config parserConfig, mode parserMode) Result {
 	switch {
 	case config.maxInputBytes <= 0 || config.maxCommentDepth <= 0:
 		return invalidConfig()
@@ -69,7 +80,24 @@ func parseAddress(input string, config parserConfig, messageID bool) Result {
 		return Result{err: invalidEmail(ReasonKindInputTooLong, "", "")}
 	}
 
-	p := addressParser{input: input, tokens: lex(input), config: config, messageID: messageID}
+	if mode != parseRFC {
+		if i := strings.IndexAny(input, "\r\n"); i >= 0 {
+			kind, token := ReasonKindExpectingCTEXT, input[i:i+1]
+			if token == "\r" {
+				kind = ReasonKindCRNoLF
+				if strings.HasPrefix(input[i:], "\r\n") {
+					kind, token = ReasonKindExpectingCTEXT, "\r\n"
+				}
+			}
+			return Result{err: invalidEmail(kind, token, "")}
+		}
+	}
+
+	hasNUL := strings.IndexByte(input, 0) >= 0
+	if hasNUL && mode == parseStrict {
+		return Result{err: invalidEmail(ReasonKindExpectingATEXT, "\x00", "Invalid token found")}
+	}
+	p := addressParser{input: input, tokens: lex(input), config: config, messageID: mode == parseMessageID}
 	for _, token := range p.tokens {
 		if token.kind == TokenInvalid {
 			return Result{err: invalidEmail(ReasonKindExpectingATEXT, "", "Invalid tokens found")}
@@ -84,6 +112,11 @@ func parseAddress(input string, config parserConfig, messageID bool) Result {
 	p.result.err = p.parseLocal()
 	if p.result.err == nil {
 		p.result.err = p.parseDomain()
+	}
+	// Reject NUL centrally even if a parser branch skipped its token. Specific
+	// diagnostics, such as DTEXT in domain literals, take precedence.
+	if hasNUL && p.result.err == nil {
+		p.result.err = invalidEmail(ReasonKindExpectingATEXT, "\x00", "Invalid token found")
 	}
 	if len(p.result.local)+1+len(p.result.domain) > maxEmailBytes {
 		p.warn(WarningEmailTooLong)
