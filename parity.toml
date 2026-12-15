@@ -17,7 +17,7 @@ source = "github.com/bowerbird-si/laravel-rust-email-validation@5236a6badf87bd39
 path = "testdata/conformance"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-15
 
 # ---------------------------------------------------------------------------
@@ -263,41 +263,81 @@ tests = [
 ]
 
 # ---------------------------------------------------------------------------
-# Laravel email validation rule mapping (implemented in adapter PR)
+# Laravel email validation rule mapping
 # ---------------------------------------------------------------------------
 
 [[ability]]
 id = "laravel.rule.rfc_and_strict"
 upstream = "Laravel email, email:rfc, and email:strict rule (including 254-byte and CR/LF pre-checks)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "laravelemail/rule_test.go::TestInputPrechecks",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-allows-warning",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-over-254",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-crlf-in-quoted",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-int",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-rfc-valid",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-strict-rejects-quoted",
+]
 
 [[ability]]
 id = "laravel.rule.dns"
 upstream = "Laravel email:dns rule with pluggable/fake DNS resolver"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "laravelemail/rule_test.go::TestPackage",
+  "laravelemail/rule_test.go::TestCancellationAndDNSFailure",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-dns-valid-mx",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-dns-rejects-null-mx",
+]
 
 [[ability]]
 id = "laravel.rule.spoof"
 upstream = "Laravel email:spoof rule"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-spoof-valid",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-spoof-rejects-mixed-script",
+]
 
 [[ability]]
 id = "laravel.rule.filter"
 upstream = "Laravel email:filter rule (FilterEmailValidation / FILTER_VALIDATE_EMAIL)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-filter-valid-simple",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-filter-rejects-unicode-local",
+]
 
 [[ability]]
 id = "laravel.rule.filter_unicode"
 upstream = "Laravel email:filter_unicode rule (FilterEmailValidation::unicode / FILTER_FLAG_EMAIL_UNICODE)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-filter-unicode-valid-utf8-local",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-filter-unicode-rejects-local-65-bytes",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-filter-unicode-rejects-utf8-domain",
+]
 
 [[ability]]
 id = "laravel.rule.combined"
 upstream = "Laravel email:rfc,strict,dns,spoof,filter,filter_unicode combined modes and Rule::email() builder"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
+  "laravelemail/rule_test.go::TestFluentModes",
+  "laravelemail/rule_test.go::TestStopOnError",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-combined-all-valid",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-combined-rejects-spoof",
+]

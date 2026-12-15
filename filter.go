@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 )
 
+const maxFilterLocalLength = 64
+
 // FilterValidation applies the syntax used by PHP's FILTER_VALIDATE_EMAIL.
 type FilterValidation struct{}
 
@@ -40,7 +42,11 @@ func filterEmail(email string, allowUnicode bool) Result {
 		return Result{err: invalidEmail(ReasonKindNoLocalPart, "", "")}
 	}
 	local, domain := email[:at], email[at+1:]
-	if len(local) > maxLocalBytes || !validFilterLocal(local, allowUnicode) {
+	localLength := len(local)
+	if allowUnicode {
+		localLength = utf8.RuneCountInString(local)
+	}
+	if localLength > maxFilterLocalLength || !validFilterLocal(local, allowUnicode) {
 		return Result{err: invalidEmail(ReasonKindExpectingATEXT, "", "Invalid filter local part")}
 	}
 	if domain == "" {
