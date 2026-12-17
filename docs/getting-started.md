@@ -5,7 +5,7 @@ Install `laravel-go-email-validation`, run a standalone RFC check with the core 
 ## Prerequisites
 
 - Go 1.27 or newer
-- Laravel for Go (`go.laravel.com` v0.3.0) if you use the `laravelemail` adapter
+- Laravel for Go (`go.laravel.com` v0.4.0) if you use the `laravelemail` adapter
 
 ## Install
 
