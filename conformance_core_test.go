@@ -256,7 +256,7 @@ func TestCoreConformanceRFC(t *testing.T) {
 				return
 			case "rfc-invalid-second-label-63-quirk":
 				// RFC 1035's 63-byte limit applies to the label without its separator.
-				if res.IsInvalid() || res.LocalPart() != "alice" || res.DomainPart() != tc.Email[len("alice@"):] || res.HasWarnings() {
+				if res.IsInvalid() || res.LocalPart() != "user" || res.DomainPart() != tc.Email[len("user@"):] || res.HasWarnings() {
 					t.Fatalf("63-byte label: got %v, parts %q and %q, warnings %v",
 						res.Error(), res.LocalPart(), res.DomainPart(), res.Warnings())
 				}

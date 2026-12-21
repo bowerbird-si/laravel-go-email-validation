@@ -6,6 +6,18 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Fixed
+
+- Reject single-group IPv6 `::` compression in `FilterValidation` and `FilterUnicodeValidation`, and accept `\K` and `\ſ` quoted pairs under `FilterUnicodeValidation`, matching the synced 253 PHP 8.5 conformance fixtures (closes #6).
+- Treat RFC 8375 `home.arpa` (and subdomains) as reserved in `DNSCheckValidation`, skip IP-shaped suffixes during `WithParentDomainFallback(true)` walks, and reject bare inputs without `@` before any resolver call.
+
+### Changed
+
+- Declared `MIT AND Unicode-3.0` in `kit.toml` and added `LICENSES/Unicode-3.0.txt` for the bundled Unicode 16.0.0 UCD and UTS #39 tables.
+- Upgraded the package kit to v0.3.31 and added community support links (`SUPPORT.md` and README badge).
+
 ## [0.2.0] - 2026-12-17
 
 Requires `go.laravel.com` v0.4.0 (was v0.3.0).

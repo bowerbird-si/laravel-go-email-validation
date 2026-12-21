@@ -305,6 +305,54 @@
                     }
                 ]
             }
+        },
+        {
+            "id": "laravel-default-missing-field",
+            "out": {
+                "valid": true
+            }
+        },
+        {
+            "id": "laravel-default-empty-string",
+            "out": {
+                "valid": true
+            }
+        },
+        {
+            "id": "laravel-default-rejects-null",
+            "out": {
+                "valid": false
+            }
+        },
+        {
+            "id": "laravel-nullable-accepts-null",
+            "out": {
+                "valid": true
+            }
+        },
+        {
+            "id": "laravel-filter-rejects-ipv6-single-group-compression",
+            "out": {
+                "valid": false
+            }
+        },
+        {
+            "id": "laravel-filter-valid-ipv6-two-group-compression",
+            "out": {
+                "valid": true
+            }
+        },
+        {
+            "id": "laravel-filter-unicode-valid-quoted-kelvin",
+            "out": {
+                "valid": true
+            }
+        },
+        {
+            "id": "laravel-filter-unicode-valid-quoted-long-s",
+            "out": {
+                "valid": true
+            }
         }
     ]
 }

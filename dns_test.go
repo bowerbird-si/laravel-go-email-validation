@@ -256,16 +256,28 @@ func TestNetResolverClassifiesDNSErrorsAndAppliesTimeout(t *testing.T) {
 
 type recordingResolver struct {
 	FakeDNSResolver
-	hosts  []string
-	cancel context.CancelFunc
+	hosts    []string
+	allCalls []string
+	cancel   context.CancelFunc
 }
 
 func (r *recordingResolver) LookupMX(ctx context.Context, host string) ([]MXRecord, error) {
 	r.hosts = append(r.hosts, host)
+	r.allCalls = append(r.allCalls, "MX:"+host)
 	if r.cancel != nil {
 		r.cancel()
 	}
 	return r.FakeDNSResolver.LookupMX(ctx, host)
+}
+
+func (r *recordingResolver) LookupA(ctx context.Context, host string) ([]string, error) {
+	r.allCalls = append(r.allCalls, "A:"+host)
+	return r.FakeDNSResolver.LookupA(ctx, host)
+}
+
+func (r *recordingResolver) LookupAAAA(ctx context.Context, host string) ([]string, error) {
+	r.allCalls = append(r.allCalls, "AAAA:"+host)
+	return r.FakeDNSResolver.LookupAAAA(ctx, host)
 }
 
 func TestDNSRejectsDoubleTrailingDotAndUnusableMXRRset(t *testing.T) {
@@ -311,6 +323,70 @@ func TestDNSRejectsDoubleTrailingDotAndUnusableMXRRset(t *testing.T) {
 		if res.IsValid() || res.Error().Reason.Kind != ReasonKindNoDNSRecord {
 			t.Fatalf("unusable MX RRset (fallback=%t): valid=%v err=%v",
 				fallback, res.IsValid(), res.Error())
+		}
+	}
+}
+
+func TestDNSReservedHomeArpaBareInputsAndIPSuffixes(t *testing.T) {
+	// RFC 8375 home.arpa and subdomains are reserved and make zero resolver calls.
+	rec := &recordingResolver{
+		FakeDNSResolver: FakeDNSResolver{
+			A: map[string][]string{
+				"home.arpa":      {"192.0.2.1"},
+				"mail.home.arpa": {"192.0.2.1"},
+				"example.com":    {"192.0.2.1"},
+			},
+		},
+	}
+	strategy := NewDNSCheckValidation(rec)
+	for _, addr := range []string{"user@home.arpa", "user@mail.home.arpa", "user@MAIL.HOME.ARPA."} {
+		res := strategy.Validate(t.Context(), addr)
+		if res.IsValid() || res.Error().Reason.Kind != ReasonKindLocalOrReservedDomain {
+			t.Fatalf("home.arpa %q: valid=%v err=%v", addr, res.IsValid(), res.Error())
+		}
+	}
+	// Bare inputs without '@' (or empty local part) are rejected before any resolver call.
+	for _, addr := range []string{"example.com", "mail.example.com", "@example.com"} {
+		res := strategy.Validate(t.Context(), addr)
+		if res.IsValid() || res.Error().Reason.Kind != ReasonKindNoLocalPart {
+			t.Fatalf("bare/missing-local input %q: valid=%v err=%v", addr, res.IsValid(), res.Error())
+		}
+	}
+	if len(rec.allCalls) != 0 {
+		t.Fatalf("expected zero DNS lookups for reserved/bare inputs, got %v", rec.allCalls)
+	}
+
+	// IP-shaped suffixes under WithParentDomainFallback(true) must stop the walk
+	// without querying the IP literal or any shorter numeric suffix (e.g. 0.2.1, 2.1).
+	ipRec := &recordingResolver{
+		FakeDNSResolver: FakeDNSResolver{
+			A: map[string][]string{
+				"192.0.2.1": {"192.0.2.1"},
+				"0.2.1":     {"192.0.2.1"},
+				"2.1":       {"192.0.2.1"},
+			},
+		},
+	}
+	fallback := NewDNSCheckValidation(ipRec, WithParentDomainFallback(true))
+	res := fallback.Validate(t.Context(), "user@sub.192.0.2.1")
+	if res.IsValid() {
+		t.Fatalf("expected user@sub.192.0.2.1 to be invalid, got valid")
+	}
+	for _, call := range ipRec.allCalls {
+		if !strings.HasSuffix(call, ":sub.192.0.2.1") {
+			t.Fatalf("parent-domain fallback queried IP-shaped suffix %q: %v", call, ipRec.allCalls)
+		}
+	}
+	// Exact IPv4 host must make zero lookups in both default and parent-fallback modes.
+	for _, withFallback := range []bool{false, true} {
+		ipRec.hosts = nil
+		ipRec.allCalls = nil
+		strategy := NewDNSCheckValidation(ipRec, WithParentDomainFallback(withFallback))
+		if res := strategy.Validate(t.Context(), "user@192.0.2.1"); res.IsValid() {
+			t.Fatalf("expected user@192.0.2.1 to be invalid (fallback=%t)", withFallback)
+		}
+		if len(ipRec.allCalls) != 0 {
+			t.Fatalf("expected zero DNS lookups for user@192.0.2.1 (fallback=%t), got %v", withFallback, ipRec.allCalls)
 		}
 	}
 }

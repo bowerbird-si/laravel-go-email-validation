@@ -100,11 +100,15 @@ func (v *DNSCheckValidation) Validate(ctx context.Context, email string) Result 
 		return Result{err: invalidEmail(ReasonKindInputTooLong, "", "")}
 	}
 
-	host, reserved, valid := dnsHost(email)
-	if reserved {
-		return Result{err: invalidEmail(ReasonKindLocalOrReservedDomain, host, "")}
+	host, kind := dnsHost(email)
+	if kind != "" {
+		if kind == ReasonKindLocalOrReservedDomain {
+			return Result{err: invalidEmail(kind, host, "")}
+		}
+		return Result{err: invalidEmail(kind, "", "")}
 	}
-	if !valid {
+
+	if _, err := netip.ParseAddr(host); err == nil {
 		return Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
 	}
 
@@ -112,8 +116,11 @@ func (v *DNSCheckValidation) Validate(ctx context.Context, email string) Result 
 	if v.config.parentFallback {
 		candidates = min(strings.Count(host, "."), v.config.maxLookups)
 	}
-	var result Result
+	result := Result{err: invalidEmail(ReasonKindNoDNSRecord, "", "")}
 	for range candidates {
+		if _, err := netip.ParseAddr(host); err == nil {
+			return result
+		}
 		var terminal bool
 		result, terminal = v.checkHost(ctx, host)
 		if result.IsValid() || terminal || result.err.Reason.Kind != ReasonKindNoDNSRecord {
@@ -129,39 +136,62 @@ var dnsIDNA = idna.New(
 	idna.VerifyDNSLength(true), idna.BidiRule(),
 )
 
-func dnsHost(email string) (host string, reserved, valid bool) {
-	host = email[strings.LastIndexByte(email, '@')+1:]
+func dnsHost(email string) (host string, errKind ReasonKind) {
+	at := strings.LastIndexByte(email, '@')
+	if at < 0 {
+		bare := strings.TrimRight(domainSeparators.Replace(email), ".")
+		if !utf8.ValidString(bare) || strings.ContainsFunc(bare, func(r rune) bool {
+			return unicode.IsSpace(r) || unicode.Is(unicode.C, r)
+		}) {
+			return "", ReasonKindLocalOrReservedDomain
+		}
+		if dnsReserved(bare) {
+			return strings.ToLower(bare), ReasonKindLocalOrReservedDomain
+		}
+		return "", ReasonKindNoLocalPart
+	}
+	if at == 0 {
+		return "", ReasonKindNoLocalPart
+	}
+	host = email[at+1:]
 	if !utf8.ValidString(host) || strings.ContainsFunc(host, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.Is(unicode.C, r)
 	}) {
-		return "", true, false
+		return "", ReasonKindLocalOrReservedDomain
 	}
 	// UTS #46 folds these separators to dots. Doing it before the first
 	// reserved-name check also handles IDNs with an alternate separator.
 	host = domainSeparators.Replace(host)
 	host = strings.TrimRight(host, ".")
 	if dnsReserved(host) {
-		return strings.ToLower(host), true, false
+		return strings.ToLower(host), ReasonKindLocalOrReservedDomain
 	}
 	for label := range strings.SplitSeq(host, ".") {
 		if len(label) > maxRawIDNALabelBytes {
-			return "", false, false
+			return "", ReasonKindNoDNSRecord
 		}
 	}
 	ascii, err := dnsIDNA.ToASCII(host)
 	if err != nil {
-		return "", false, false
+		return "", ReasonKindNoDNSRecord
 	}
 	host = strings.TrimRight(strings.ToLower(ascii), ".")
 	if dnsReserved(host) {
-		return host, true, false
+		return host, ReasonKindLocalOrReservedDomain
 	}
-	return host, false, len(host) <= maxDomainBytes && validDNSLabels(host)
+	if len(host) > maxDomainBytes || !validDNSLabels(host) {
+		return "", ReasonKindNoDNSRecord
+	}
+	return host, ""
 }
 
 func dnsReserved(host string) bool {
 	dot := strings.LastIndexByte(host, '.')
 	if dot < 0 {
+		return true
+	}
+	if strings.EqualFold(host, "home.arpa") ||
+		(len(host) > len(".home.arpa") && strings.EqualFold(host[len(host)-len(".home.arpa"):], ".home.arpa")) {
 		return true
 	}
 	for _, suffix := range reservedDNSTopLevelNames {

@@ -1,7 +1,7 @@
 # laravel-go-email-validation
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-email-validation/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-email-validation/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-email-validation) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-email-validation/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20245%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-email-validation/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-email-validation/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-email-validation) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-email-validation/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20253%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT AND Unicode-3.0](https://img.shields.io/badge/licence-MIT%20AND%20Unicode--3.0-blue?style=flat)](#status-and-licence) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Go port of [`egulias/email-validator`](https://github.com/egulias/EmailValidator): RFC email address, DNS, and Unicode spoof validation for Laravel for Go.
@@ -59,7 +59,7 @@ Follows [egulias/email-validator](https://github.com/egulias/EmailValidator) 4.0
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| full | 26 | 23 | 3 | 0 | 245 | 2026-12-15 |
+| full | 26 | 22 | 4 | 0 | 253 | 2026-12-22 |
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-go-email-validation/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
@@ -73,6 +73,7 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 - The framework-free `emailvalidation` package returns immutable results. Use `Reason.Kind` for public responses and logs. `InvalidEmail.Error()` is a private diagnostic and may include raw input tokens.
 - Spoof checks decode Punycode domains before checking mixed scripts (failing closed on malformed A-labels). `Skeleton` follows UTS #39 Revision 30's LTR skeleton algorithm with embedded Unicode 16.0.0 security data. Optional checks reject default-ignorable characters and protect target addresses using full Unicode case folding.
 - The adapter uses `laravelemail.Rule(...)` or `laravelemail.FromSpec(...)` with typed string form fields (`EmailLexer` is internal, and PHP `Stringable` objects and class-name custom rule parameters are omitted in favor of `emailvalidation.Validation`).
+- In Go's form validator (`go.laravel.com/validation`), non-implicit rules such as `laravelemail.Rule()` are skipped on `nil` as well as missing and blank fields (`laravel-default-rejects-null`), whereas PHP Laravel rejects `null` unless `nullable` is added. Pair `laravelemail.Rule()` with `rule.Required` to reject `nil`; direct `ValidationRule.Validate` calls still fail closed on `nil`.
 
 ## Installation and configuration
 
@@ -87,7 +88,7 @@ See the [guide](docs/index.md).
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-63 tests · 245 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+65 tests · 253 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -112,7 +113,7 @@ Based on [`egulias/email-validator`](https://github.com/egulias/EmailValidator) 
 Maintenance status: active.
 
 <!-- kit:licence -->
-Licence: [MIT](LICENSE).
+Licence: `MIT AND Unicode-3.0`. The [MIT licence](LICENSE) covers the code. See [NOTICE](NOTICE) and [LICENSES/](LICENSES/) for bundled data.
 <!-- /kit:licence -->
 
 Community package, not affiliated with Laravel.

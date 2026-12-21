@@ -12,13 +12,13 @@ url = "https://github.com/egulias/EmailValidator"
 [fixtures]
 # The fixtures come from their owner, the Rust port of egulias/email-validator.
 # `scripts/kit parity sync` copies them into `path`; ability ids are shared.
-count = 245
-source = "github.com/bowerbird-si/laravel-rust-email-validation@5236a6badf87bd3972eef1bcef41baa56f141010:conformance"
+count = 253
+source = "github.com/bowerbird-si/laravel-rust-email-validation@0a42d1c1de4730ca244b01532077c30e37e62fde:conformance"
 path = "testdata/conformance"
 
 [parity]
 level = "full"
-verified = 2026-12-15
+verified = 2026-12-22
 
 # ---------------------------------------------------------------------------
 # Validator facade and parsers
@@ -272,7 +272,8 @@ tests = [
 [[ability]]
 id = "laravel.rule.rfc_and_strict"
 upstream = "Laravel email, email:rfc, and email:strict rule (including 254-byte and CR/LF pre-checks)"
-status = "covered"
+status = "diverged"
+reason = "go.laravel.com/validation skips non-implicit rules on missing, null, and blank fields; pair laravelemail.Rule() with rule.Required to reject nil (direct ValidationRule.Validate calls still fail closed on nil)."
 core = true
 tests = [
   "laravelemail/conformance_test.go::TestLaravelEmailRuleConformance",
@@ -281,6 +282,7 @@ tests = [
   "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-over-254",
   "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-crlf-in-quoted",
   "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-int",
+  "testdata/conformance/fixtures/laravel_email_rule.json#laravel-default-rejects-null",
   "testdata/conformance/fixtures/laravel_email_rule.json#laravel-rfc-valid",
   "testdata/conformance/fixtures/laravel_email_rule.json#laravel-strict-rejects-quoted",
 ]

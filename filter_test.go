@@ -103,6 +103,45 @@ func TestFilterRejectsNonLetterOrNumberUnicode(t *testing.T) {
 	}
 }
 
+func TestFilterIPv6SingleGroupCompressionAndUnicodeQuotedPairs(t *testing.T) {
+	// Single-group :: compression (including IPv4-embedded suffix counting as two groups) is rejected.
+	for _, addr := range []string{
+		"user@[IPv6:2001:db8:1:2:3:4:5::]",
+		"user@[IPv6:2001:db8:1:2:3::192.0.2.1]",
+	} {
+		if got := NewFilterValidation().Validate(t.Context(), addr); got.IsValid() {
+			t.Fatalf("FilterValidation accepted single-group IPv6 :: compression %q", addr)
+		}
+		if got := NewFilterUnicodeValidation().Validate(t.Context(), addr); got.IsValid() {
+			t.Fatalf("FilterUnicodeValidation accepted single-group IPv6 :: compression %q", addr)
+		}
+	}
+	// Two-group :: compression remains valid.
+	for _, addr := range []string{
+		"user@[IPv6:2001:db8:1:2:3:4::]",
+		"user@[IPv6:2001:db8:1:2::192.0.2.1]",
+	} {
+		if got := NewFilterValidation().Validate(t.Context(), addr); got.IsInvalid() {
+			t.Fatalf("FilterValidation rejected two-group IPv6 :: compression %q: %v", addr, got.Error())
+		}
+	}
+	// FILTER_FLAG_EMAIL_UNICODE accepts \K (U+212A) and \ſ (U+017F) quoted pairs, while ASCII filter rejects them.
+	for _, addr := range []string{`"user\K"@example.com`, `"user\ſ"@example.com`} {
+		if got := NewFilterUnicodeValidation().Validate(t.Context(), addr); got.IsInvalid() {
+			t.Fatalf("FilterUnicodeValidation rejected %q: %v", addr, got.Error())
+		}
+		if got := NewFilterValidation().Validate(t.Context(), addr); got.IsValid() {
+			t.Fatalf("FilterValidation accepted Unicode quoted pair %q", addr)
+		}
+	}
+	// Domains stay strictly ASCII under FilterUnicodeValidation.
+	for _, addr := range []string{"user@eKample.com", "user@example.Kom", "user@eſample.com"} {
+		if got := NewFilterUnicodeValidation().Validate(t.Context(), addr); got.IsValid() {
+			t.Fatalf("FilterUnicodeValidation accepted non-ASCII domain %q", addr)
+		}
+	}
+}
+
 func TestUpstreamStrictAndDNSComposition(t *testing.T) {
 	strategy, err := NewMultipleValidationWithAnd([]Validation{
 		NewNoRFCWarningsValidation(),

@@ -105,7 +105,7 @@ func filterQuotedLength(local string, allowUnicode bool) int {
 	for i, char := range local[1:] {
 		switch {
 		case escaped:
-			if char < 0x20 || char > 0x7e {
+			if (char < 0x20 || char > 0x7e) && !(allowUnicode && (char == 'K' || char == 'ſ')) {
 				return 0
 			}
 			escaped = false
@@ -126,12 +126,51 @@ func validFilterDomain(domain string) bool {
 	if strings.HasPrefix(domain, "[") && strings.HasSuffix(domain, "]") {
 		literal := domain[1 : len(domain)-1]
 		if len(literal) >= 5 && strings.EqualFold(literal[:5], "IPv6:") {
-			ip, err := netip.ParseAddr(literal[5:])
-			return err == nil && ip.Is6() && ip.Zone() == ""
+			return validFilterIPv6(literal[5:])
 		}
 		ip, err := netip.ParseAddr(literal)
 		return err == nil && ip.Is4()
 	}
 	last := strings.LastIndexByte(domain, '.')
-	return last >= 0 && last+1 < len(domain) && asciiLetter(domain[last+1]) && validDNSLabels(domain)
+	if last < 0 || last+1 >= len(domain) || !asciiLetter(domain[last+1]) {
+		return false
+	}
+	return asciiDNSLabels(domain)
+}
+
+func asciiDNSLabels(host string) bool {
+	for label := range strings.SplitSeq(host, ".") {
+		if len(label) == 0 || len(label) > maxLabelBytes || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := range len(label) {
+			b := label[i]
+			if !asciiLetter(b) && !asciiDigit(b) && b != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validFilterIPv6(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || !ip.Is6() || ip.Zone() != "" {
+		return false
+	}
+	if !strings.Contains(address, "::") {
+		return true
+	}
+	groups := 0
+	for part := range strings.SplitSeq(address, ":") {
+		if part == "" {
+			continue
+		}
+		if strings.ContainsRune(part, '.') {
+			groups += 2
+		} else {
+			groups++
+		}
+	}
+	return groups <= 6
 }

@@ -16,10 +16,12 @@ import (
 const laravelFixtureFile = "laravel_email_rule.json"
 
 type laravelCase struct {
-	ID    string              `json:"id"`
-	Value any                 `json:"value"`
-	Modes []laravelemail.Mode `json:"modes"`
-	Zones map[string]struct {
+	ID       string              `json:"id"`
+	Value    any                 `json:"value"`
+	Modes    []laravelemail.Mode `json:"modes"`
+	Missing  bool                `json:"missing"`
+	Nullable bool                `json:"nullable"`
+	Zones    map[string]struct {
 		AMX []struct {
 			Type   string `json:"type"`
 			Target string `json:"target"`
@@ -76,26 +78,43 @@ func TestLaravelEmailRuleConformance(t *testing.T) {
 			}
 			check := laravelemail.Rule(tc.Modes...).Resolver(resolver)
 
-			err := check.Validate(t.Context(), validation.Field{Path: "email", Value: tc.Value, Present: true})
-			if (err == nil) != want {
-				t.Errorf("direct rule: got %v, want valid=%t", err, want)
-			}
-			if err != nil {
-				var failure *validation.Failure
-				if !errors.As(err, &failure) || failure.Rule != "email" {
-					t.Errorf("direct rule: expected email failure, got %v", err)
+			present := !tc.Missing
+			// Direct Validate fails closed on missing, nil, or blank values;
+			// the framework validator handles field presence and empty/null skipping.
+			if !tc.Missing && !tc.Nullable && tc.Value != "" {
+				err := check.Validate(t.Context(), validation.Field{Path: "email", Value: tc.Value, Present: present})
+				if (err == nil) != want {
+					t.Errorf("direct rule: got %v, want valid=%t", err, want)
+				}
+				if err != nil {
+					var failure *validation.Failure
+					if !errors.As(err, &failure) || failure.Rule != "email" {
+						t.Errorf("direct rule: expected email failure, got %v", err)
+					}
 				}
 			}
 
 			form := struct {
 				Email any `json:"email"`
 			}{Email: tc.Value}
-			validator := validation.Validator{
-				Rules: validation.For(&form, rule.Field(&form.Email, check)),
+			data := map[string]any{}
+			if !tc.Missing {
+				data["email"] = tc.Value
 			}
-			problems, err := validator.Validate(ctx, validation.Input{Target: &form})
-			if err != nil || (len(problems) == 0) != want {
-				t.Errorf("Laravel form: got %v, %v, want valid=%t", problems, err, want)
+			rules := []validation.Rule{check}
+			// go.laravel.com/validation skips all non-implicit rules on missing,
+			// null, and blank fields; callers pair with rule.Required to reject
+			// nil rather than adding a separate nullable rule.
+			wantFormValid := want
+			if tc.ID == "laravel-default-rejects-null" {
+				wantFormValid = true
+			}
+			validator := validation.Validator{
+				Rules: validation.For(&form, rule.Field(&form.Email, rules...)),
+			}
+			problems, err := validator.Validate(ctx, validation.Input{Target: &form, Data: data})
+			if err != nil || (len(problems) == 0) != wantFormValid {
+				t.Errorf("Laravel form: got %v, %v, want valid=%t", problems, err, wantFormValid)
 			}
 		})
 	}

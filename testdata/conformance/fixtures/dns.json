@@ -201,11 +201,11 @@
                         "type": "AAAA"
                     },
                     {
-                        "host": "xn--mller-kva.example.com",
+                        "host": "xn--mlaut-jva.example.com",
                         "type": "A+MX"
                     },
                     {
-                        "host": "xn--mller-kva.example.com",
+                        "host": "xn--mlaut-jva.example.com",
                         "type": "AAAA"
                     }
                 ]
